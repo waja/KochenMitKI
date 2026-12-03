@@ -8,7 +8,7 @@ PYTHON_VERSION=3.15-slim
 # renovate: datasource=pypi depName=yamllint versioning=pep440
 YAMLLINT_VERSION=1.38.0
 # renovate: datasource=npm depName=prettier versioning=semver
-PRETTIER_VERSION=3.10.1
+PRETTIER_VERSION=3.10.2
 # renovate: datasource=docker depName=mvdan/shfmt versioning=docker
 SHFMT_VERSION=v3.15.0
 # Shared pip flags for all Python-based targets
