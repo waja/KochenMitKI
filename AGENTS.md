@@ -2,7 +2,16 @@
 path: AGENTS.md
 ---
 
-# Repository guidance
+# Repository-specific agent instructions
+
+The shared [waja/waja AGENTS.md](https://github.com/waja/waja/blob/main/AGENTS.md) applies to this repository. This file records the repository-specific validation requirements and language convention.
+
+## Language
+
+- For issues and pull requests that concern recipes or recipe content, German is preferred. This includes the title, description, and discussion when the subject is specifically a recipe.
+- Use English for all other issues and pull requests, including repository maintenance, tooling, CI, and general technical work.
+- Keep source code, identifiers, code comments, workflow configuration, and technical project documentation in English.
+- The German preference is a limited exception for recipe-related issue/PR communication; it does not change the default language for technical project work.
 
 ## Linting and validation
 
