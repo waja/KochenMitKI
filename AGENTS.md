@@ -4,7 +4,7 @@ path: AGENTS.md
 
 # Repository-specific agent instructions
 
-The shared [waja/waja AGENTS.md](https://github.com/waja/waja/blob/main/AGENTS.md) applies to this repository. This file records the repository-specific validation requirements and language convention.
+The shared [waja/waja AGENTS.md](https://github.com/waja/waja/blob/main/AGENTS.md) applies to this repository. Before making changes, retrieve and read the current central `AGENTS.md`; the link alone does not load its instructions. This file records the repository-specific validation requirements and language convention.
 
 ## Language
 
