@@ -27,6 +27,9 @@ IGNORED_FILES = ("README.md", "index.md", "combined.md", "*.bak.md")
 # Keys that accept more types than the example value in the template shows.
 EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 
+# As in CommonMark, an unclosed comment runs to the end of the file.
+COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+
 
 def parse(path):
     """Return frontmatter, level-1 headings and (level-2 heading, has content) pairs."""
@@ -48,13 +51,17 @@ def parse_body(body):
     titles, sections = [], []
     tokens = MarkdownIt("commonmark").parse(body)
     for index, token in enumerate(tokens):
-        if token.level > 0 or token.nesting < 0:
-            continue
         if token.type == "heading_open" and token.tag == "h1":
             titles.append(tokens[index + 1].content)
         elif token.type == "heading_open" and token.tag == "h2":
             sections.append((tokens[index + 1].content, False))
-        elif sections and not token.content.lstrip().startswith("<!--"):
+        elif (
+            sections
+            and token.level == 0
+            and token.nesting >= 0
+            # A comment alone is not content.
+            and (token.type != "html_block" or COMMENT.sub("", token.content).strip())
+        ):
             sections[-1] = (sections[-1][0], True)
     return titles, sections
 

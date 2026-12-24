@@ -63,10 +63,26 @@ class ParseBodyTest(unittest.TestCase):
         body = "# A\n\n- ```text\n  # X\n  ```\n\n## B\n\n# C\n"
         self.assertEqual(headings(body), (["A", "C"], ["B"]))
 
-    def test_empty_sections(self):
+    def test_nested_headings(self):
+        """Headings in lists and quotes are rendered as headings, too."""
+        body = "# A\n\n- # B\n- ## C\n\n> D\n> ===\n"
+        self.assertEqual(headings(body), (["A", "B", "D"], ["C"]))
+
+    def test_section_content(self):
         """A comment alone is not content."""
-        body = "## A\n\n<!-- comment -->\n\n## B\n\n- item\n\n## C\n"
-        self.assertEqual(parse_body(body)[1], [("A", False), ("B", True), ("C", False)])
+        for content, expected in (
+            ("", False),
+            ("<!-- comment -->", False),
+            ("<!-- a -->\n<!-- b -->", False),
+            ("<!-- open", False),
+            ("<!-- a --> Text <!-- b -->", True),
+            ("```html\n<!-- code -->\n```", True),
+            ("    <!-- code -->", True),
+            ("- item", True),
+        ):
+            with self.subTest(content):
+                sections = parse_body(f"## A\n\n{content}\n")[1]
+                self.assertEqual(sections, [("A", expected)])
 
     def test_horizontal_rules(self):
         """Dashes only underline a heading below a text line."""
