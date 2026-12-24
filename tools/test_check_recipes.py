@@ -41,6 +41,24 @@ class ParseBodyTest(unittest.TestCase):
         """They are equivalent to headings with "#"."""
         self.assertEqual(headings("A\n===\n\nB\n---\n\nText\n"), (["A"], ["B"]))
 
+    def test_multiline_heading(self):
+        """All lines of an underlined heading belong to its name."""
+        self.assertEqual(headings("# A\n\nX\nB\n---\n"), (["A"], ["X\nB"]))
+
+    def test_hash_in_heading(self):
+        """A leading "#1" is text, closing hashes are not."""
+        self.assertEqual(headings("#1 A\n===\n\n## B ##\n"), (["#1 A"], ["B"]))
+
+    def test_code_block_in_list(self):
+        """It ends within the list."""
+        body = "# A\n\n- ```text\n  # X\n  ```\n\n## B\n\n# C\n"
+        self.assertEqual(headings(body), (["A", "C"], ["B"]))
+
+    def test_empty_sections(self):
+        """A comment alone is not content."""
+        body = "## A\n\n<!-- comment -->\n\n## B\n\n- item\n\n## C\n"
+        self.assertEqual(parse_body(body)[1], [("A", False), ("B", True), ("C", False)])
+
     def test_horizontal_rules(self):
         """Dashes only underline a heading below a text line."""
         for before in ("Text\n", "- item", "1. item", "> quote", "### C", "```\n```"):

@@ -3,7 +3,7 @@
 
 The template is the schema: its frontmatter defines the allowed keys and their
 types, its level-2 headings define the allowed sections and their order.
-Requires PyYAML, which is installed together with yamllint.
+Requires markdown-it-py and PyYAML, which is installed together with yamllint.
 """
 
 import re
@@ -12,6 +12,7 @@ from datetime import date
 from pathlib import Path
 
 import yaml
+from markdown_it import MarkdownIt
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "00_Template" / "REZEPT_TEMPLATE.md"
@@ -26,24 +27,9 @@ IGNORED_FILES = ("README.md", "index.md", "combined.md", "*.bak.md")
 # Keys that accept more types than the example value in the template shows.
 EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 
-# Code blocks and comments. One pattern for both, because a comment inside of a
-# code block is code and vice versa. Unclosed ones run to the end of the file.
-SKIPPED = re.compile(
-    r"^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,}).*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)"
-    r"|<!--.*?(?:-->|\Z)",
-    re.DOTALL | re.MULTILINE,
-)
-
-# A text line underlined with "=" or "-". After headings, quotes, list items and
-# rules, such a line is a horizontal rule instead.
-UNDERLINED = re.compile(
-    r"^ {0,3}(?!#|>|[-+*] |\d+[.)] |[-=*_ \t]+$)(\S.*)\n {0,3}(=+|-+)[ \t]*$",
-    re.MULTILINE,
-)
-
 
 def parse(path):
-    """Return frontmatter, level-1 headings and (level-2 heading, body) pairs."""
+    """Return frontmatter, level-1 headings and (level-2 heading, has content) pairs."""
     match = re.match(
         r"---\n(.*?)\n---\n(.*)", path.read_text(encoding="utf-8"), re.DOTALL
     )
@@ -58,16 +44,19 @@ def parse(path):
 
 
 def parse_body(body):
-    """Return level-1 headings and (level-2 heading, body) pairs."""
-    # Lines in comments and code blocks are not headings.
-    body = SKIPPED.sub(lambda match: "(code block)\n" if match[1] else "", body)
-    # Convert underlined headings to the "#" syntax.
-    body = UNDERLINED.sub(
-        lambda match: f"{'#' if match[2][0] == '=' else '##'} {match[1]}", body
-    )
-    titles = re.findall(r"^# (.+?)\s*$", body, re.MULTILINE)
-    parts = re.split(r"^## (.+?)\s*$", body, flags=re.MULTILINE)
-    return titles, list(zip(parts[1::2], parts[2::2]))
+    """Return level-1 headings and (level-2 heading, has content) pairs."""
+    titles, sections = [], []
+    tokens = MarkdownIt("commonmark").parse(body)
+    for index, token in enumerate(tokens):
+        if token.level > 0 or token.nesting < 0:
+            continue
+        if token.type == "heading_open" and token.tag == "h1":
+            titles.append(tokens[index + 1].content)
+        elif token.type == "heading_open" and token.tag == "h2":
+            sections.append((tokens[index + 1].content, False))
+        elif sections and not token.content.lstrip().startswith("<!--"):
+            sections[-1] = (sections[-1][0], True)
+    return titles, sections
 
 
 def check_frontmatter(meta, schema):
@@ -114,8 +103,8 @@ def check_body(title, headings, sections, allowed):
     errors += [f"unknown section '{n}'" for n in names if n not in allowed]
     errors += [
         f"empty section '{name}', fill it or leave it out"
-        for name, body in sections
-        if not body.strip()
+        for name, has_content in sections
+        if not has_content
     ]
 
     known = [name for name in names if name in allowed]

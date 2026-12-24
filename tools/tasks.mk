@@ -7,6 +7,8 @@ NODE_VERSION=26
 PYTHON_VERSION=3.15-slim
 # renovate: datasource=pypi depName=yamllint versioning=pep440
 YAMLLINT_VERSION=1.38.0
+# renovate: datasource=pypi depName=markdown-it-py versioning=pep440
+MARKDOWN_IT_VERSION=4.4.0
 # renovate: datasource=npm depName=prettier versioning=semver
 PRETTIER_VERSION=3.10.3
 # renovate: datasource=docker depName=mvdan/shfmt versioning=docker
@@ -88,7 +90,8 @@ yamllint:
 .PHONY: check-recipes
 check-recipes:
 	docker run --rm -v "$(CURDIR)":/workspace -w /workspace python:$(PYTHON_VERSION) bash -c \
-		"pip install $(PIP_FLAGS) yamllint==$(YAMLLINT_VERSION) && \
+		"pip install $(PIP_FLAGS) yamllint==$(YAMLLINT_VERSION) \
+		   markdown-it-py==$(MARKDOWN_IT_VERSION) && \
 		 python tools/test_check_recipes.py && \
 		 python tools/check_recipes.py"
 
@@ -168,7 +171,8 @@ fix-ruff:
 .PHONY: pylint
 pylint:
 	docker run --rm -v "$(CURDIR)":/workspace -w /workspace python:$(PYTHON_VERSION) bash -c \
-		'pip install $(PIP_FLAGS) pylint yamllint==$(YAMLLINT_VERSION) && \
+		'pip install $(PIP_FLAGS) pylint yamllint==$(YAMLLINT_VERSION) \
+		   markdown-it-py==$(MARKDOWN_IT_VERSION) && \
 		 pylint $$(find . -name "*.py" -not -path "./.git/*")'
 
 # ---------- Combined Fixes ----------
