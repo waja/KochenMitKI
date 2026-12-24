@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from check_recipes import ROOT, find_recipes, parse_body
+from check_recipes import ROOT, find_duplicates, find_recipes, parse_body
 
 sys.path.insert(0, str(ROOT / "bin"))
 make_index = importlib.import_module("make_index")
@@ -163,6 +163,11 @@ class FindRecipesTest(unittest.TestCase):
         (self.root / "01_A/link.md").symlink_to(self.root / "docs/other.md")
         (self.root / "03_Linked").symlink_to(self.root / "docs")
         self.assertEqual(self.select(), ["01_A/recipe.md"])
+
+    def test_duplicate_filenames(self):
+        """Filenames are unique across categories, as they name the PDFs."""
+        self.create("01_A/a.md", "01_A/b.md", "02_B/a.md", "03_C/c.md")
+        self.assertEqual(find_duplicates(find_recipes(self.root)), ["02_B/a.md"])
 
 
 if __name__ == "__main__":

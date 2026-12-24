@@ -150,6 +150,17 @@ def find_recipes(root):
     }
 
 
+def find_duplicates(recipes):
+    """Return recipes whose filename an earlier recipe already uses.
+
+    The release names the PDFs after the file, so one would overwrite the other.
+    """
+    names = [path.name for path in recipes.values()]
+    return [
+        recipe for index, recipe in enumerate(recipes) if names[index] in names[:index]
+    ]
+
+
 def main():
     """Check all recipes and return the exit code."""
     schema, _, sections = parse(TEMPLATE)
@@ -161,6 +172,10 @@ def main():
     for name in sorted(unmigrated - recipes.keys()):
         failed = True
         print(f"FAIL {name}: does not exist, remove it from {UNMIGRATED.name}")
+
+    for name in find_duplicates(recipes):
+        failed = True
+        print(f"FAIL {name}: another category has a recipe with this filename")
 
     for name, path in recipes.items():
         errors = check_recipe(path, schema, allowed)
