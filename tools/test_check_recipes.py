@@ -79,10 +79,26 @@ class ParseBodyTest(unittest.TestCase):
             ("```html\n<!-- code -->\n```", True),
             ("    <!-- code -->", True),
             ("- item", True),
+            ("---", True),
+            ("### B", False),
+            ("### B\n\nText", True),
         ):
             with self.subTest(content):
                 sections = parse_body(f"## A\n\n{content}\n")[1]
                 self.assertEqual(sections, [("A", expected)])
+
+    def test_nested_section_content(self):
+        """Sections in quotes and lists have content like any other."""
+        for body, expected in (
+            ("> ## A\n>\n> Text\n", True),
+            ("> ## A\n>\n> ```\n> code\n> ```\n", True),
+            ("- ## A\n\n  Text\n", True),
+            ("> ## A\n\nText\n", True),
+            ("> ## A\n", False),
+            ("> ## A\n>\n> <!-- comment -->\n", False),
+        ):
+            with self.subTest(body):
+                self.assertEqual(parse_body(body)[1], [("A", expected)])
 
     def test_horizontal_rules(self):
         """Dashes only underline a heading below a text line."""

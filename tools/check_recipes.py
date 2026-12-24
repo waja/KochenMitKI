@@ -57,8 +57,9 @@ def parse_body(body):
             sections.append((tokens[index + 1].content, False))
         elif (
             sections
-            and token.level == 0
-            and token.nesting >= 0
+            # Text, code, HTML and rules at any depth, but not the text of headings.
+            and token.nesting == 0
+            and tokens[index - 1].type != "heading_open"
             # A comment alone is not content.
             and (token.type != "html_block" or COMMENT.sub("", token.content).strip())
         ):
