@@ -23,6 +23,7 @@ help:
 	@echo "  make lint-md    - Check Markdown files (markdownlint, no --fix)"
 	@echo "  make fix-md     - Auto-fix Markdown files"
 	@echo "  make yamllint   - Check YAML frontmatter in recipe markdown files"
+	@echo "  make check-recipes - Check recipes against the recipe template"
 	@echo "  make lint-text  - Check Markdown files with textlint"
 	@echo "  make fix-text   - Autofix Markdown files with textlint"
 	@echo "  make format     - Format all files with Prettier"
@@ -81,6 +82,14 @@ yamllint:
 		       -not -name "index.md" \
 		       -not -name "combined.md" \
 		       -not -name "*.bak.md")'
+
+# ---------- Recipe structure ----------
+# PyYAML is installed as a dependency of yamllint.
+.PHONY: check-recipes
+check-recipes:
+	docker run --rm -v "$(CURDIR)":/workspace -w /workspace python:$(PYTHON_VERSION) bash -c \
+		"pip install $(PIP_FLAGS) yamllint==$(YAMLLINT_VERSION) && \
+		 python tools/check_recipes.py"
 
 # ---------- textlint ----------
 .PHONY: lint-text
@@ -169,7 +178,7 @@ fix: format fix-md fix-text fix-black fix-isort fix-ruff fix-shfmt
 
 # ---------- Combined Tests ----------
 .PHONY: check
-check: check-fmt lint-md lint-text yamllint shfmt black flake8 isort ruff pylint
+check: check-fmt lint-md lint-text yamllint check-recipes shfmt black flake8 isort ruff pylint
 	@echo "All checks passed."
 
 # ---------- Add new tools below this line ----------
