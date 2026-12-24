@@ -39,11 +39,14 @@ def parse(path):
     if not isinstance(meta, dict):
         raise TypeError("frontmatter is not a list of 'key: value' pairs")
 
-    # Lines in comments and code blocks are not headings.
-    body = re.sub(r"<!--.*?-->", "", match[2], flags=re.DOTALL)
+    # Lines in comments and code blocks are not headings. As in CommonMark, an
+    # unclosed comment runs to the end of the file.
+    body = re.sub(r"<!--.*?(?:-->|\Z)", "", match[2], flags=re.DOTALL)
     body = re.sub(
         r"^(```|~~~).*?^\1", "(code block)", body, flags=re.DOTALL | re.MULTILINE
     )
+    # Level-1 headings can also be underlined with "=".
+    body = re.sub(r"^(.+)\n {0,3}=+[ \t]*$", r"# \1", body, flags=re.MULTILINE)
     titles = re.findall(r"^# (.+?)\s*$", body, re.MULTILINE)
     parts = re.split(r"^## (.+?)\s*$", body, flags=re.MULTILINE)
     return meta, titles, list(zip(parts[1::2], parts[2::2]))
@@ -115,8 +118,10 @@ def main():
     unmigrated = set(UNMIGRATED.read_text(encoding="utf-8").split())
     recipes = {
         path.relative_to(ROOT).as_posix(): path
-        for path in sorted(ROOT.glob("[0-9]*_*/*.md"))
-        if path != TEMPLATE and not any(map(path.match, IGNORED_FILES))
+        for path in sorted(ROOT.glob("[0-9]*_*/**/*.md"))
+        if path.is_file()
+        and TEMPLATE.parent not in path.parents
+        and not any(map(path.match, IGNORED_FILES))
     }
 
     failed = False
