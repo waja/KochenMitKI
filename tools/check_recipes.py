@@ -64,6 +64,13 @@ def check_frontmatter(meta, schema):
             expected = " or ".join(t.__name__ for t in types)
             found = type(meta[key]).__name__
             errors.append(f"'{key}' must be {expected}, found {found}")
+        elif isinstance(meta[key], list):
+            # All list items in the template are strings.
+            errors += [
+                f"'{key}' must only contain str, found {type(item).__name__}: {item}"
+                for item in meta[key]
+                if not isinstance(item, str)
+            ]
 
     modified = meta.get("last_modified")
     if isinstance(modified, str):
