@@ -1,6 +1,7 @@
 """Tests for check_recipes.py."""
 
 import importlib
+import os
 import re
 import shutil
 import subprocess
@@ -10,10 +11,18 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
 from check_recipes import ROOT, find_duplicates, find_recipes, parse_body
 
 sys.path.insert(0, str(ROOT / "bin"))
 make_index = importlib.import_module("make_index")
+
+
+def release_script():
+    """Return the shell script that builds the PDFs of a release."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    steps = yaml.safe_load(workflow)["jobs"]["publish_release"]["steps"]
+    return next(step["run"] for step in steps if "recipe_list" in step.get("run", ""))
 
 
 def headings(body):
@@ -125,8 +134,7 @@ class FindRecipesTest(unittest.TestCase):
                 for path in make_index.find_recipes(category)
             ]
 
-        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        command = re.search(r"find \. .*?(?=-print0)", workflow, re.DOTALL)[0]
+        command = re.search(r"find \. .*?-print0", release_script(), re.DOTALL)[0]
         result = subprocess.run(
             ["bash", "-c", command],
             cwd=self.root,
@@ -134,7 +142,7 @@ class FindRecipesTest(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        released = sorted(name[2:] for name in result.stdout.splitlines())
+        released = sorted(name[2:] for name in result.stdout.split("\0")[:-1])
 
         self.assertEqual(checked, indexed)
         self.assertEqual(checked, released)
@@ -163,6 +171,37 @@ class FindRecipesTest(unittest.TestCase):
         (self.root / "01_A/link.md").symlink_to(self.root / "docs/other.md")
         (self.root / "03_Linked").symlink_to(self.root / "docs")
         self.assertEqual(self.select(), ["01_A/recipe.md"])
+
+    def test_newline_in_filename(self):
+        """The release builds a PDF for recipes with a newline in the filename."""
+        names = ["01_A/new\nline.md", "01_A/plain.md"]
+        self.create(*names)
+        self.assertEqual(self.select(), names)
+        for name in names:
+            text = f"---\nversion: 1.0\n---\nText of {name!r}\n"
+            (self.root / name).write_text(text, encoding="utf-8")
+
+        # A stand-in for pandoc that copies its input to the output file.
+        pandoc = self.root / "bin/pandoc"
+        pandoc.parent.mkdir()
+        pandoc.write_text('#!/bin/sh\ncp "$1" "$3"\n', encoding="utf-8")
+        pandoc.chmod(0o755)
+        subprocess.run(
+            ["bash", "-c", release_script()],
+            cwd=self.root,
+            check=True,
+            env={
+                "PATH": f"{pandoc.parent}:{os.environ['PATH']}",
+                "GITHUB_REF_NAME": "test",
+            },
+        )
+
+        built = sorted(path.name for path in (self.root / "dist").iterdir())
+        self.assertEqual(built, ["KochenMitKI_test.pdf", "new\nline.pdf", "plain.pdf"])
+        combined = (self.root / "combined.md").read_text(encoding="utf-8")
+        for name in names:
+            self.assertIn(f"- {Path(name).stem} (v1.0)", combined)
+            self.assertIn(f"Text of {name!r}", combined)
 
     def test_duplicate_filenames(self):
         """Filenames are unique across categories, as they name the PDFs."""

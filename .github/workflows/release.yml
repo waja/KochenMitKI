@@ -51,8 +51,7 @@ jobs:
             -not -name 'combined.md' \
             -not -name '*.bak.md' \
             -print0 \
-            | sort -z \
-            | tr '\0' '\n' > recipe_list.txt
+            | sort -z > recipe_list.txt
 
           if [ ! -s recipe_list.txt ]; then
             echo "No recipes found – aborting." >&2
@@ -60,7 +59,7 @@ jobs:
           fi
 
           # Build one PDF per recipe
-          while IFS= read -r file; do
+          while IFS= read -r -d '' file; do
             base=$(basename "$file" .md)
             ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
             ver=${ver:-unknown}
@@ -84,7 +83,7 @@ jobs:
             echo ""
             echo "Included recipe versions:"
             echo ""
-            while IFS= read -r file; do
+            while IFS= read -r -d '' file; do
               base=$(basename "$file" .md)
               ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
               ver=${ver:-unknown}
@@ -93,7 +92,7 @@ jobs:
             echo ""
           } > combined.md
 
-          while IFS= read -r file; do
+          while IFS= read -r -d '' file; do
             {
               echo ""
               awk 'NR==1 && $0=="---" { in_fm=1; next }
