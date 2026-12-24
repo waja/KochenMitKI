@@ -8,6 +8,7 @@ on:
       - ".github/workflows/lint-frontmatter.yml"
       - "tools/yamllint-recipes.sh"
       - "tools/check_recipes.py"
+      - "tools/test_check_recipes.py"
       - "tools/unmigrated-recipes.txt"
       - "tools/tasks.mk"
   pull_request:
@@ -17,6 +18,7 @@ on:
       - ".github/workflows/lint-frontmatter.yml"
       - "tools/yamllint-recipes.sh"
       - "tools/check_recipes.py"
+      - "tools/test_check_recipes.py"
       - "tools/unmigrated-recipes.txt"
       - "tools/tasks.mk"
   workflow_call:
@@ -55,6 +57,9 @@ jobs:
             -not -name 'combined.md' \
             -not -name '*.bak.md')
           ./tools/yamllint-recipes.sh "${files[@]}"
+
+      - name: Test the recipe check
+        run: python tools/test_check_recipes.py
 
       - name: Check recipes against the template
         run: python tools/check_recipes.py

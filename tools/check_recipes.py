@@ -26,6 +26,21 @@ IGNORED_FILES = ("README.md", "index.md", "combined.md", "*.bak.md")
 # Keys that accept more types than the example value in the template shows.
 EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 
+# Code blocks and comments. One pattern for both, because a comment inside of a
+# code block is code and vice versa. Unclosed ones run to the end of the file.
+SKIPPED = re.compile(
+    r"^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,}).*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)"
+    r"|<!--.*?(?:-->|\Z)",
+    re.DOTALL | re.MULTILINE,
+)
+
+# A text line underlined with "=" or "-". After headings, quotes, list items and
+# rules, such a line is a horizontal rule instead.
+UNDERLINED = re.compile(
+    r"^ {0,3}(?!#|>|[-+*] |\d+[.)] |[-=*_ \t]+$)(\S.*)\n {0,3}(=+|-+)[ \t]*$",
+    re.MULTILINE,
+)
+
 
 def parse(path):
     """Return frontmatter, level-1 headings and (level-2 heading, body) pairs."""
@@ -39,17 +54,20 @@ def parse(path):
     if not isinstance(meta, dict):
         raise TypeError("frontmatter is not a list of 'key: value' pairs")
 
-    # Lines in comments and code blocks are not headings. As in CommonMark, an
-    # unclosed comment runs to the end of the file.
-    body = re.sub(r"<!--.*?(?:-->|\Z)", "", match[2], flags=re.DOTALL)
-    body = re.sub(
-        r"^(```|~~~).*?^\1", "(code block)", body, flags=re.DOTALL | re.MULTILINE
+    return meta, *parse_body(match[2])
+
+
+def parse_body(body):
+    """Return level-1 headings and (level-2 heading, body) pairs."""
+    # Lines in comments and code blocks are not headings.
+    body = SKIPPED.sub(lambda match: "(code block)\n" if match[1] else "", body)
+    # Convert underlined headings to the "#" syntax.
+    body = UNDERLINED.sub(
+        lambda match: f"{'#' if match[2][0] == '=' else '##'} {match[1]}", body
     )
-    # Level-1 headings can also be underlined with "=".
-    body = re.sub(r"^(.+)\n {0,3}=+[ \t]*$", r"# \1", body, flags=re.MULTILINE)
     titles = re.findall(r"^# (.+?)\s*$", body, re.MULTILINE)
     parts = re.split(r"^## (.+?)\s*$", body, flags=re.MULTILINE)
-    return meta, titles, list(zip(parts[1::2], parts[2::2]))
+    return titles, list(zip(parts[1::2], parts[2::2]))
 
 
 def check_frontmatter(meta, schema):
@@ -118,18 +136,25 @@ def check_recipe(path, schema, allowed):
     )
 
 
+def find_recipes(root):
+    """Return all recipes by name, selected like in the release workflow."""
+    return {
+        path.relative_to(root).as_posix(): path
+        for path in sorted(root.glob("[0-9]*_*/**/*.md"))
+        # Symlinks, also to directories, are not released.
+        if path.is_file()
+        and path.resolve() == path
+        and path.relative_to(root).parts[0] != TEMPLATE.parent.name
+        and not any(map(path.match, IGNORED_FILES))
+    }
+
+
 def main():
     """Check all recipes and return the exit code."""
     schema, _, sections = parse(TEMPLATE)
     allowed = [name for name, _ in sections]
     unmigrated = set(UNMIGRATED.read_text(encoding="utf-8").split())
-    recipes = {
-        path.relative_to(ROOT).as_posix(): path
-        for path in sorted(ROOT.glob("[0-9]*_*/**/*.md"))
-        if path.is_file()
-        and TEMPLATE.parent not in path.parents
-        and not any(map(path.match, IGNORED_FILES))
-    }
+    recipes = find_recipes(ROOT)
 
     failed = False
     for name in sorted(unmigrated - recipes.keys()):

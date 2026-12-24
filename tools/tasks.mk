@@ -89,6 +89,7 @@ yamllint:
 check-recipes:
 	docker run --rm -v "$(CURDIR)":/workspace -w /workspace python:$(PYTHON_VERSION) bash -c \
 		"pip install $(PIP_FLAGS) yamllint==$(YAMLLINT_VERSION) && \
+		 python tools/test_check_recipes.py && \
 		 python tools/check_recipes.py"
 
 # ---------- textlint ----------
