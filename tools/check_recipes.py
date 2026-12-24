@@ -67,7 +67,7 @@ def check_frontmatter(meta, schema):
         elif isinstance(meta[key], list):
             # All list items in the template are strings.
             errors += [
-                f"'{key}' must only contain str, found {type(item).__name__}: {item}"
+                f"'{key}' must only contain str, found {type(item).__name__}"
                 for item in meta[key]
                 if not isinstance(item, str)
             ]
