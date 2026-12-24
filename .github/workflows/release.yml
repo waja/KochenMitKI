@@ -43,8 +43,8 @@ jobs:
 
           mkdir -p dist
 
-          # Same files as in tools/check_recipes.py
-          find . -regex './[0-9][^/]*_[^/]*/.*' -type f -name '*.md' \
+          # Same files as in tools/check_recipes.py and bin/make_index.py
+          find . -regex './[0-9]+_[^/]*/[^/]*' -type f -name '*.md' \
             -not -path './00_Template/*' \
             -not -name 'README.md' \
             -not -name 'index.md' \

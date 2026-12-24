@@ -1,6 +1,8 @@
 # Recipe structure
 
 Copy [`REZEPT_TEMPLATE.md`](REZEPT_TEMPLATE.md) into a category directory and fill it in.
+Category directories are named `<number>_<name>`, such as `05_Suppen`. Recipes belong directly
+in them, files in subdirectories are ignored.
 The template is the schema: `make check-recipes` compares every recipe with it.
 
 ## Frontmatter

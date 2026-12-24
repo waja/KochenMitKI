@@ -102,7 +102,8 @@ def find_categories():
         path
         for path in ROOT.iterdir()
         if path.is_dir()
-        and re.match(r"^\d+_", path.name)
+        and not path.is_symlink()
+        and re.match(r"^[0-9]+_", path.name)
         and path.name not in EXCLUDED_CATEGORIES
     ]
 
@@ -110,12 +111,15 @@ def find_categories():
 
 
 def find_recipes(category: Path):
-    """Find all recipe Markdown files within a category."""
+    """Find all recipe Markdown files directly within a category."""
 
     return sorted(
         path
         for path in category.glob("*.md")
-        if path.name not in {"README.md", "index.md"}
+        if path.is_file()
+        and not path.is_symlink()
+        and path.name not in {"README.md", "index.md", "combined.md"}
+        and not path.name.endswith(".bak.md")
     )
 
 

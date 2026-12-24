@@ -126,15 +126,19 @@ def check_recipe(path, schema, allowed):
 
 
 def find_recipes(root):
-    """Return all recipes by name, selected like in the release workflow."""
+    """Return all recipes by name.
+
+    A recipe is a file directly within a numbered category directory. The same
+    rule applies to bin/make_index.py and the release workflow.
+    """
     return {
         path.relative_to(root).as_posix(): path
-        for path in sorted(root.glob("[0-9]*_*/**/*.md"))
-        # Symlinks, also to directories, are not released.
-        if path.is_file()
-        and path.resolve() == path
-        and path.relative_to(root).parts[0] != TEMPLATE.parent.name
-        and not any(map(path.match, IGNORED_FILES))
+        for path in sorted(root.glob("*/*.md"))
+        if re.match(r"[0-9]+_", path.parent.name)
+        and path.parent.name != TEMPLATE.parent.name
+        and path.is_file()
+        # Neither the file nor its directory is a symlink.
+        and path.resolve() == path and not any(map(path.match, IGNORED_FILES))
     }
 
 

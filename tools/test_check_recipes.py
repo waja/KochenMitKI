@@ -1,10 +1,19 @@
 """Tests for check_recipes.py."""
 
+import importlib
+import re
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from check_recipes import find_recipes, parse_body
+from check_recipes import ROOT, find_recipes, parse_body
+
+sys.path.insert(0, str(ROOT / "bin"))
+make_index = importlib.import_module("make_index")
 
 
 def headings(body):
@@ -67,31 +76,61 @@ class ParseBodyTest(unittest.TestCase):
 
 
 class FindRecipesTest(unittest.TestCase):
-    """The checker selects the same files as the release workflow."""
+    """The checker, the index and the release select the same files."""
 
-    def test_selection(self):
-        """Only regular Markdown files in category directories are recipes."""
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            for name in (
-                "01_A/recipe.md",
-                "01_A/sub/nested.md",
-                "01_A/README.md",
-                "01_A/directory.md/note.txt",
-                "00_Template/other.md",
-                "docs/other.md",
-                "02_root.md",
-            ):
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.touch()
-            (root / "01_A/link.md").symlink_to(root / "docs/other.md")
-            (root / "01_A/linked").symlink_to(root / "docs")
-            (root / "03_Linked").symlink_to(root / "docs")
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.root)
 
-            self.assertEqual(
-                list(find_recipes(root)), ["01_A/recipe.md", "01_A/sub/nested.md"]
-            )
+    def select(self):
+        """Return the recipes that all three agree on."""
+        checked = list(find_recipes(self.root))
+
+        with patch.object(make_index, "ROOT", self.root):
+            indexed = [
+                path.relative_to(self.root).as_posix()
+                for category in make_index.find_categories()
+                for path in make_index.find_recipes(category)
+            ]
+
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        command = re.search(r"find \. .*?(?=-print0)", workflow, re.DOTALL)[0]
+        result = subprocess.run(
+            ["bash", "-c", command],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        released = sorted(name[2:] for name in result.stdout.splitlines())
+
+        self.assertEqual(checked, indexed)
+        self.assertEqual(checked, released)
+        return checked
+
+    def create(self, *names):
+        """Create empty files."""
+        for name in names:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+
+    def test_category_names(self):
+        """Categories start with a number and an underscore."""
+        self.create("01_A/a.md", "2_B/b.md", "103_C_D/c.md")
+        self.create("01foo_bar/x.md", "01-A/x.md", "A_01/x.md", "_A/x.md", "٣_A/x.md")
+        self.create("00_Template/x.md", "docs/x.md", "docs/01_A/x.md")
+        self.assertEqual(self.select(), ["01_A/a.md", "103_C_D/c.md", "2_B/b.md"])
+
+    def test_files(self):
+        """Recipes are regular Markdown files directly within a category."""
+        self.create("01_A/recipe.md", "01_A/sub/nested.md", "01_A/note.txt")
+        self.create("01_A/README.md", "01_A/index.md", "01_A/combined.md")
+        self.create("01_A/old.bak.md", "01_A/directory.md/note.txt", "02_root.md")
+        self.create("docs/other.md")
+        (self.root / "01_A/link.md").symlink_to(self.root / "docs/other.md")
+        (self.root / "03_Linked").symlink_to(self.root / "docs")
+        self.assertEqual(self.select(), ["01_A/recipe.md"])
 
 
 if __name__ == "__main__":
