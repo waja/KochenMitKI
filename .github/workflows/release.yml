@@ -43,12 +43,9 @@ jobs:
 
           mkdir -p dist
 
-          find . -type f -name '*.md' \
-            -not -path './.github/*' \
-            -not -path './bin/*' \
-            -not -path './dist/*' \
+          # Same files as in tools/check_recipes.py
+          find ./[0-9]*_* -type f -name '*.md' \
             -not -path './00_Template/*' \
-            -not -path './tools/*' \
             -not -name 'README.md' \
             -not -name 'index.md' \
             -not -name 'combined.md' \
