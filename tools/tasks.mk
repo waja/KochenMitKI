@@ -168,7 +168,7 @@ fix-ruff:
 .PHONY: pylint
 pylint:
 	docker run --rm -v "$(CURDIR)":/workspace -w /workspace python:$(PYTHON_VERSION) bash -c \
-		'pip install $(PIP_FLAGS) pylint && \
+		'pip install $(PIP_FLAGS) pylint yamllint==$(YAMLLINT_VERSION) && \
 		 pylint $$(find . -name "*.py" -not -path "./.git/*")'
 
 # ---------- Combined Fixes ----------
