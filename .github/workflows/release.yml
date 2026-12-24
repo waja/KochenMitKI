@@ -44,7 +44,7 @@ jobs:
           mkdir -p dist
 
           # Same files as in tools/check_recipes.py
-          find ./[0-9]*_* -type f -name '*.md' \
+          find ./[0-9]*_*/ -type f -name '*.md' \
             -not -path './00_Template/*' \
             -not -name 'README.md' \
             -not -name 'index.md' \
