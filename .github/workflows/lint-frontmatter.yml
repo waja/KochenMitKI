@@ -56,16 +56,13 @@ jobs:
 
       - name: Lint recipe frontmatter
         run: |
-          set -euo pipefail
-          mapfile -t files < <(find . -type f -name '*.md' \
-            -not -path './.github/*' \
-            -not -path './dist/*' \
-            -not -path './tools/*' \
+          # Same files as in tools/check_recipes.py, plus the template
+          find . -regex './[0-9]+_[^/]*/[^/]*' -type f -name '*.md' \
             -not -name 'README.md' \
             -not -name 'index.md' \
             -not -name 'combined.md' \
-            -not -name '*.bak.md')
-          ./tools/yamllint-recipes.sh "${files[@]}"
+            -not -name '*.bak.md' \
+            -exec ./tools/yamllint-recipes.sh {} +
 
       - name: Test the recipe check
         run: python tools/test_check_recipes.py

@@ -17,6 +17,8 @@ from check_recipes import ROOT, find_duplicates, find_recipes, parse_body
 sys.path.insert(0, str(ROOT / "bin"))
 make_index = importlib.import_module("make_index")
 
+LINT_FILES = (".github/workflows/lint-frontmatter.yml", "tools/tasks.mk")
+
 
 def release_script():
     """Return the shell script that builds the PDFs of a release."""
@@ -117,14 +119,14 @@ class ParseBodyTest(unittest.TestCase):
 
 
 class FindRecipesTest(unittest.TestCase):
-    """The checker, the index and the release select the same files."""
+    """The checker, the index, the release and the lint select the same files."""
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.root)
 
     def select(self):
-        """Return the recipes that all three agree on."""
+        """Return the recipes that all of them agree on."""
         checked = list(find_recipes(self.root))
 
         with patch.object(make_index, "ROOT", self.root):
@@ -134,19 +136,26 @@ class FindRecipesTest(unittest.TestCase):
                 for path in make_index.find_recipes(category)
             ]
 
-        command = re.search(r"find \. .*?-print0", release_script(), re.DOTALL)[0]
+        self.assertEqual(checked, indexed)
+        self.assertEqual(checked, self.find(".github/workflows/release.yml"))
+        for path in LINT_FILES:
+            linted = self.find(path)
+            recipes = [name for name in linted if not name.startswith("00_Template/")]
+            self.assertEqual(checked, recipes)
+        return checked
+
+    def find(self, path):
+        """Return the files that the find command for recipes in a file selects."""
+        text = (ROOT / path).read_text(encoding="utf-8")
+        command = re.search(r"find \. -regex .*?(?=-print0|-exec)", text, re.DOTALL)[0]
         result = subprocess.run(
-            ["bash", "-c", command],
+            ["bash", "-c", command + "-print0"],
             cwd=self.root,
             check=True,
             capture_output=True,
             text=True,
         )
-        released = sorted(name[2:] for name in result.stdout.split("\0")[:-1])
-
-        self.assertEqual(checked, indexed)
-        self.assertEqual(checked, released)
-        return checked
+        return sorted(name[2:] for name in result.stdout.split("\0")[:-1])
 
     def create(self, *names):
         """Create empty files."""
@@ -161,6 +170,12 @@ class FindRecipesTest(unittest.TestCase):
         self.create("01foo_bar/x.md", "01-A/x.md", "A_01/x.md", "_A/x.md", "٣_A/x.md")
         self.create("00_Template/x.md", "docs/x.md", "docs/01_A/x.md")
         self.assertEqual(self.select(), ["01_A/a.md", "103_C_D/c.md", "2_B/b.md"])
+
+    def test_lint_covers_template(self):
+        """The frontmatter lint checks the template, but no notes below it."""
+        self.create("00_Template/README.md", "00_Template/a.md", "00_Template/b/c.md")
+        for path in LINT_FILES:
+            self.assertEqual(self.find(path), ["00_Template/a.md"])
 
     def test_files(self):
         """Recipes are regular Markdown files directly within a category."""

@@ -75,15 +75,12 @@ fix-shfmt:
 yamllint:
 	docker run --rm -v "$(CURDIR)":/workspace -w /workspace python:$(PYTHON_VERSION) bash -c \
 		'pip install $(PIP_FLAGS) yamllint==$(YAMLLINT_VERSION) && \
-		 ./tools/yamllint-recipes.sh \
-		   $$(find . -type f -name "*.md" \
-		       -not -path "./.github/*" \
-		       -not -path "./dist/*" \
-		       -not -path "./tools/*" \
-		       -not -name "README.md" \
-		       -not -name "index.md" \
-		       -not -name "combined.md" \
-		       -not -name "*.bak.md")'
+		 find . -regex "./[0-9]+_[^/]*/[^/]*" -type f -name "*.md" \
+		   -not -name "README.md" \
+		   -not -name "index.md" \
+		   -not -name "combined.md" \
+		   -not -name "*.bak.md" \
+		   -exec ./tools/yamllint-recipes.sh {} +'
 
 # ---------- Recipe structure ----------
 # PyYAML is installed as a dependency of yamllint.
