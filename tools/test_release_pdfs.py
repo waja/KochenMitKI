@@ -94,6 +94,11 @@ REFERENCE = TOTAL.replace("Nur Gesamtzeit", "[Suppe][rezept]").replace(
 )
 # Text that looks like the markers of another recipe.
 MARKERS = TOTAL.replace("\nText\n", "\nTITELANFANG0X Text TITELEN**DE**0X\n")
+# Text before the title and in the table of contents that looks like the overview.
+OVERVIEW = "Included recipe versions:"
+INTRODUCTION = TOTAL.replace("\n# ", f"\n{OVERVIEW}\n\n# ").replace(
+    "\nText\n", f"\nText\n\n## {OVERVIEW}\n"
+)
 
 SPECIAL_INFO = r"Portionen: 2 # *große* \textbf{Teller} · Vorbereitung: 15 Minuten"
 VERSION = r"1.0--b # \textbf{x} {} $%&_~^ \undefined"
@@ -278,6 +283,8 @@ class ReleaseTest(unittest.TestCase):
             ("markers", MARKERS),
         ):
             texts[f"{category}/{unused(stem, stems)}.md"] = text
+        # Only the introduction of the first recipe directly follows the overview.
+        texts[f"000_Test/{unused('introduction', stems)}.md"] = INTRODUCTION
         start, end = unused_markers([*texts, *texts.values()])
         cls.markers = {
             Path(name).stem: (f"{start}{number}X", f"{end}{number}X")
@@ -358,15 +365,19 @@ class ReleaseTest(unittest.TestCase):
         """The collection lists all recipes with the visible text of their file name."""
         # Pandoc reads the file names as Markdown.
         entries = self.expected_combined.split("\n")[: len(self.order)]
-        # The table of contents before the overview may contain the same words.
-        text = self.combined.partition(self.markers[self.order[0]][0])[0]
-        text = text.rpartition("Included recipe versions:")[2]
+        patterns = []
         for stem, entry in zip(self.order, entries, strict=True):
             version = plain(self.recipes[stem][0]["version"]) or "unknown"
-            name = entry.rpartition("(v)")[0]
-            pattern = rf"[\W_]*{words(name)}[\W_]*{literal(f'(v{version})')}"
+            name = words(entry.rpartition("(v)")[0])
+            patterns.append(rf"[\W_]*{name}[\W_]*{literal(f'(v{version})')}")
+        # The table of contents and the first recipe may contain the same heading.
+        text = self.combined.partition(self.markers[self.order[0]][0])[0]
+        start = re.search(f"{OVERVIEW}(?={patterns[0]})", text)
+        self.assertTrue(start, f"no overview that starts with {entries[0]!r}")
+        text = text[start.end() :]
+        for entry, pattern in zip(entries, patterns):
             match = re.match(pattern, text)
-            self.assertTrue(match, f"{name!r}, {version!r} expected: {text[:200]!r}")
+            self.assertTrue(match, f"{entry!r} expected: {text[:200]!r}")
             text = text[match.end() :]
 
     def test_special_values(self):
