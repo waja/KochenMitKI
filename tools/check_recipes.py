@@ -133,9 +133,12 @@ def check_images(body):
     Pandoc looks for them in the root of the repository instead of the directory of
     the recipe. Raw LaTeX is not checked.
     """
+    markdown = MarkdownIt("commonmark")
+    # Unlike Pandoc, the default does not accept "file:" as an image.
+    markdown.validateLink = lambda url: True
     sources = [
         child.attrs["src"]
-        for token in MarkdownIt("commonmark").parse(body)
+        for token in markdown.parse(body)
         for child in token.children or ()
         if child.type == "image"
     ]

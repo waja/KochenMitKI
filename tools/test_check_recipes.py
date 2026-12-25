@@ -141,6 +141,8 @@ class CheckImagesTest(unittest.TestCase):
             "[![Bild](a.png)](https://example.org)",
             "![Bild][a]\n\n[a]: a.png",
             "## A ![Bild](a.png)",
+            "![Bild](file:assets/a.png)",
+            "![Bild](file:///assets/a.png)",
         ):
             with self.subTest(body):
                 self.assertEqual(len(check_images(f"# A\n\n{body}\n")), 1)
