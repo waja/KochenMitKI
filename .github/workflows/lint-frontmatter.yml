@@ -11,7 +11,6 @@ on:
       - "tools/yamllint-recipes.sh"
       - "tools/check_recipes.py"
       - "tools/test_check_recipes.py"
-      - "tools/unmigrated-recipes.txt"
       - "tools/tasks.mk"
   pull_request:
     paths:
@@ -23,7 +22,6 @@ on:
       - "tools/yamllint-recipes.sh"
       - "tools/check_recipes.py"
       - "tools/test_check_recipes.py"
-      - "tools/unmigrated-recipes.txt"
       - "tools/tasks.mk"
   workflow_call:
 

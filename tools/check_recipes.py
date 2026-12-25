@@ -16,7 +16,6 @@ from markdown_it import MarkdownIt
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "00_Template" / "REZEPT_TEMPLATE.md"
-UNMIGRATED = ROOT / "tools" / "unmigrated-recipes.txt"
 
 # All other template sections may be left out if a dish does not need them.
 REQUIRED_SECTIONS = ("Zutaten", "Zubereitung")
@@ -165,25 +164,15 @@ def main():
     """Check all recipes and return the exit code."""
     schema, _, sections = parse(TEMPLATE)
     allowed = [name for name, _ in sections]
-    unmigrated = set(UNMIGRATED.read_text(encoding="utf-8").splitlines())
     recipes = find_recipes(ROOT)
 
     failed = False
-    for name in sorted(unmigrated - recipes.keys()):
-        failed = True
-        print(f"FAIL {name}: does not exist, remove it from {UNMIGRATED.name}")
-
     for name in find_duplicates(recipes):
         failed = True
         print(f"FAIL {name}: another category has a recipe with this filename")
 
     for name, path in recipes.items():
         errors = check_recipe(path, schema, allowed)
-        if name in unmigrated:
-            if errors:
-                print(f"SKIP {name}: not migrated yet, {len(errors)} deviations")
-                continue
-            errors = [f"is migrated, remove it from {UNMIGRATED.name}"]
         for error in errors:
             failed = True
             print(f"FAIL {name}: {error}")

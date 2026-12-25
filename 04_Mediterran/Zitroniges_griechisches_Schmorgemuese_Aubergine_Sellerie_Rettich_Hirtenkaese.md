@@ -1,65 +1,111 @@
 ---
-title: Zitroniges griechisches Schmorgemüse mit Aubergine, Sellerie, Rettich & Hirtenkäse
-version: 1.0
-status: erste Version
-cuisine: Griechisch Vegetarisch
-tags: vegetarisch griechisch Gemüse Aubergine Sellerie Rettich Paprika Hirtenkäse Zitrone
+title: "Zitroniges griechisches Schmorgemüse mit Aubergine, Sellerie, Rettich & Hirtenkäse"
+version: "1.0"
+status: "erste Version"
+last_modified: "2026-09-13"
+lang: "de"
+draft: false
+
+cuisine:
+  - Griechisch
+  - Mediterran
+tags:
+  - griechisch
+  - gemüse
+  - aubergine
+  - sellerie
+  - rettich
+  - paprika
+  - hirtenkäse
+  - zitrone
+season:
+  - Ganzjährig
+
 servings: 4
-prep_time: 20 Minuten
-cook_time: 35 Minuten
-total_time: 55 Minuten
-description: Saftiges griechisch inspiriertes Schmorgemüse mit kräftig gebratener Aubergine, Sellerie, Rettich, Paprika und Roter Bete in einer würzigen Tomaten-Zitronen-Sauce, dazu Hirtenkäse und Granatapfel.
+prep_time: "20 Minuten"
+cook_time: "35 Minuten"
+total_time: "55 Minuten"
+difficulty: "mittel"
+equipment:
+  - Große Pfanne oder Schmortopf
+  - Herd
+
+vegetarian: false
+vegan: false
+gluten_free: false
+allergens:
+  - Gluten
+  - Milch
+  - Sellerie
+
+leftover_friendly: true
+uses_leftovers: []
+
+source: "LLM-assistiert"
+ai_generated: true
+ai_model: ""
+based_on: []
+
+tested: true
+test_count: 1
+rating: 0
+notes: "Ohne Brot glutenfrei. Hirtenkäse kann tierisches Lab enthalten; vegetarisch mit Hirtenkäse mit mikrobiellem Lab."
+
+description: "Saftiges griechisch inspiriertes Schmorgemüse mit kräftig gebratener Aubergine, Sellerie, Rettich, Paprika und Roter Bete in einer würzigen Tomaten-Zitronen-Sauce, dazu Hirtenkäse und Granatapfel."
 ---
+
+<!-- markdownlint-disable MD060 -->
 
 # Zitroniges griechisches Schmorgemüse mit Aubergine, Sellerie, Rettich & Hirtenkäse
 
-Kategorie: Griechisch / Gemüsegericht  
-Version: 1.0  
-Portionen: 4 Portionen mit Brot  
-Vorbereitung: ca. 20 Min.  
-Kochzeit: ca. 35 Min.  
-Gesamt: ca. 55 Min.
-
 ## Zutaten
 
-- 600 g Staudensellerie
-- 350 g Rettich
-- 250 g Aubergine
-- 2 Paprika
-- 200 g Rote Bete
-- 3–4 Frühlingszwiebeln
-- 3–4 Knoblauchzehen
-- 400 g gehackte Tomaten
-- 4 EL Olivenöl
-- 1½ TL getrockneter Oregano
-- 1 Zitrone
-- 150–200 g Hirtenkäse
-- ½ Granatapfel
-- Salz
-- schwarzer Pfeffer
-- Chiliflocken nach Geschmack
+### Schmorgemüse
 
-Optional:
+| Menge          | Zutat                |
+| -------------- | -------------------- |
+| 600 g          | Staudensellerie      |
+| 350 g          | Rettich              |
+| 250 g          | Aubergine            |
+| 2              | Paprika              |
+| 200 g          | Rote Bete            |
+| 3–4            | Frühlingszwiebeln    |
+| 3–4            | Knoblauchzehen       |
+| 400 g          | gehackte Tomaten     |
+| 4 EL           | Olivenöl             |
+| 1½ TL          | getrockneter Oregano |
+| 1              | Zitrone              |
+| 150–200 g      | Hirtenkäse           |
+| ½              | Granatapfel          |
+| nach Geschmack | Salz                 |
+| nach Geschmack | schwarzer Pfeffer    |
+| nach Geschmack | Chiliflocken         |
 
-- 60–80 g Kalamata-Oliven
-- 1–2 EL Kapern
-- 1 EL Tomatenmark
+### Optional
 
-Zum Servieren:
+| Menge   | Zutat           |
+| ------- | --------------- |
+| 60–80 g | Kalamata-Oliven |
+| 1–2 EL  | Kapern          |
+| 1 EL    | Tomatenmark     |
 
-- Brot
+### Zum Servieren
+
+| Menge       | Zutat |
+| ----------- | ----- |
+| nach Bedarf | Brot  |
 
 ## Vorbereitung
 
-1. Staudensellerie waschen und die Stangen in etwa 1,5 cm breite Stücke schneiden. Das Selleriegrün beiseitelegen.
-2. Rettich schälen und in etwa 1,5 cm große Würfel schneiden.
-3. Aubergine ungeschält in etwa 2 cm große Würfel schneiden.
-4. Paprika entkernen und in etwa 2 cm breite Stücke schneiden.
-5. Rote Bete schälen und in etwa 1 cm große Würfel schneiden.
-6. Frühlingszwiebeln putzen. Die weißen Teile in Ringe schneiden, das Grün separat in feine Ringe schneiden.
-7. Knoblauch fein hacken.
-8. Zitrone heiß abwaschen. Etwas Schale fein abreiben und die Zitrone anschließend halbieren.
-9. Granatapfel auslösen. Für das Gericht etwa ½ Granatapfel verwenden.
+- [ ] Staudensellerie waschen und die Stangen in etwa 1,5 cm breite Stücke schneiden. Das Selleriegrün beiseitelegen.
+- [ ] Rettich schälen und in etwa 1,5 cm große Würfel schneiden.
+- [ ] Aubergine ungeschält in etwa 2 cm große Würfel schneiden.
+- [ ] Paprika entkernen und in etwa 2 cm breite Stücke schneiden.
+- [ ] Rote Bete schälen und in etwa 1 cm große Würfel schneiden.
+- [ ] Frühlingszwiebeln putzen. Die weißen Teile in Ringe schneiden, das Grün separat in feine Ringe schneiden.
+- [ ] Knoblauch fein hacken.
+- [ ] Zitrone heiß abwaschen. Etwas Schale fein abreiben und die Zitrone anschließend halbieren.
+- [ ] Granatapfel auslösen. Für das Gericht etwa ½ Granatapfel verwenden.
 
 ## Zubereitung
 
@@ -108,7 +154,7 @@ Zum Servieren:
 - **Oliven & Kapern:** Zusammen besonders kräftig und mediterran.
 - **Halloumi:** Kann den Hirtenkäse ersetzen. Dafür Halloumi separat kräftig anbraten und erst beim Servieren auf das Gemüse geben.
 
-## Hinweise
+## Tipps & Tricks
 
 - **Konsistenz:** Das Schmorgemüse soll saftig und sämig sein, aber nicht suppig. Falls am Ende noch zu viel Flüssigkeit vorhanden ist, die letzten Minuten offen einkochen lassen.
 - **Aubergine:** Das separate kräftige Anbraten sorgt für mehr Röstaromen und hält die Aubergine beim anschließenden Schmoren besser in Form.
@@ -119,7 +165,10 @@ Zum Servieren:
 - **Selleriegrün:** Nicht wegwerfen. Bei dieser Menge Sellerie fällt viel davon an. Es eignet sich separat zum Beispiel für Pesto, Kräuteröl oder eine Suppe. Als Topping passt es geschmacklich weniger gut zum griechischen Charakter dieses Gerichts.
 - **Aufbewahrung:** Reste halten sich etwa 2–3 Tage im Kühlschrank. Beim Aufwärmen bei Bedarf einen kleinen Schuss Wasser dazugeben und anschließend mit etwas frischer Zitrone und/oder Granatapfel auffrischen.
 - **Granatapfel:** Für dieses Gericht reicht etwa ½ Granatapfel. Die andere Hälfte bzw. der zweite Granatapfel kann für ein späteres Gericht aufgehoben werden.
+- **Käse:** Nicht vegetarisch, wenn der Hirtenkäse tierisches Lab enthält. Vegetarische Alternative: Hirtenkäse mit mikrobiellem Lab.
 
 ## Bewertung
 
-Geschmack: / 5 · Konsistenz: / 5 · Wiederkochen: \_\_\_ / 5
+**Getestet:** 1×
+
+**Geschmack:** `__` / 5 · **Konsistenz:** `__` / 5 · **Wiederkochen:** `__` / 5
