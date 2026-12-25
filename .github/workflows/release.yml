@@ -60,7 +60,8 @@ jobs:
 
           # Build one PDF per recipe
           while IFS= read -r -d '' file; do
-            base=$(basename "$file" .md)
+            base=${file##*/}
+            base=${base%.md}
             ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
             ver=${ver:-unknown}
             pandoc "$file" \
@@ -84,7 +85,8 @@ jobs:
             echo "Included recipe versions:"
             echo ""
             while IFS= read -r -d '' file; do
-              base=$(basename "$file" .md)
+              base=${file##*/}
+              base=${base%.md}
               ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
               ver=${ver:-unknown}
               echo "- ${base} (v${ver})"

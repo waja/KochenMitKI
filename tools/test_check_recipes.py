@@ -174,7 +174,7 @@ class FindRecipesTest(unittest.TestCase):
 
     def test_newline_in_filename(self):
         """The release builds a PDF for recipes with a newline in the filename."""
-        names = ["01_A/new\nline.md", "01_A/plain.md"]
+        names = ["01_A/new\nline.md", "01_A/plain\n.md", "01_A/plain.md"]
         self.create(*names)
         self.assertEqual(self.select(), names)
         for name in names:
@@ -197,7 +197,10 @@ class FindRecipesTest(unittest.TestCase):
         )
 
         built = sorted(path.name for path in (self.root / "dist").iterdir())
-        self.assertEqual(built, ["KochenMitKI_test.pdf", "new\nline.pdf", "plain.pdf"])
+        self.assertEqual(
+            built,
+            ["KochenMitKI_test.pdf", "new\nline.pdf", "plain\n.pdf", "plain.pdf"],
+        )
         combined = (self.root / "combined.md").read_text(encoding="utf-8")
         for name in names:
             self.assertIn(f"- {Path(name).stem} (v1.0)", combined)
