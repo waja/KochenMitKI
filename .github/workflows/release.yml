@@ -111,7 +111,8 @@ jobs:
             ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
             ver=${ver:-unknown}
             printf '\\newcommand{\\recipeversion}{%s}\n' "$ver" > pdf_version.tex
-            awk -f recipe_info.awk "$file" | pandoc \
+            awk -f recipe_info.awk "$file" > recipe.md
+            pandoc recipe.md \
               -o "dist/${base}.pdf" \
               --pdf-engine=xelatex \
               --include-in-header=pdf_header.tex \

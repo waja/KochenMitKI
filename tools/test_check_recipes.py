@@ -164,6 +164,23 @@ class FindRecipesTest(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
 
+    def release(self):
+        """Run the release script on the test files."""
+        # A stand-in for pandoc that copies its input to the output file.
+        pandoc = self.root / "bin/pandoc"
+        pandoc.parent.mkdir()
+        pandoc.write_text('#!/bin/sh\ncp "$1" "$3"\n', encoding="utf-8")
+        pandoc.chmod(0o755)
+        subprocess.run(
+            ["bash", "-c", release_script()],
+            cwd=self.root,
+            check=True,
+            env={
+                "PATH": f"{pandoc.parent}:{os.environ['PATH']}",
+                "GITHUB_REF_NAME": "test",
+            },
+        )
+
     def test_category_names(self):
         """Categories start with a number and an underscore."""
         self.create("01_A/a.md", "2_B/b.md", "103_C_D/c.md")
@@ -196,21 +213,7 @@ class FindRecipesTest(unittest.TestCase):
             text = f"---\nversion: 1.0\n---\nText of {name!r}\n"
             (self.root / name).write_text(text, encoding="utf-8")
 
-        # A stand-in for pandoc that copies its input to the output file.
-        pandoc = self.root / "bin/pandoc"
-        pandoc.parent.mkdir()
-        pandoc.write_text('#!/bin/sh\ncp "$1" "$3"\n', encoding="utf-8")
-        pandoc.chmod(0o755)
-        subprocess.run(
-            ["bash", "-c", release_script()],
-            cwd=self.root,
-            check=True,
-            env={
-                "PATH": f"{pandoc.parent}:{os.environ['PATH']}",
-                "GITHUB_REF_NAME": "test",
-            },
-        )
-
+        self.release()
         built = sorted(path.name for path in (self.root / "dist").iterdir())
         self.assertEqual(
             built,
@@ -220,6 +223,20 @@ class FindRecipesTest(unittest.TestCase):
         for name in names:
             self.assertIn(f"- {Path(name).stem} (v1.0)", combined)
             self.assertIn(f"Text of {name!r}", combined)
+
+    def test_servings_and_times(self):
+        """The PDFs show them below the title, but no empty or zero values."""
+        self.create("01_A/a.md")
+        (self.root / "01_A/a.md").write_text(
+            '---\nservings: "2–3"\nprep_time: "15 Minuten"\n'
+            'cook_time: "0 Minuten"\ntotal_time: ""\n---\n\n# A\n\n## B\n',
+            encoding="utf-8",
+        )
+        self.release()
+        expected = "# A\n\n**Portionen:** 2–3 · **Vorbereitung:** 15 Minuten\n\n## B\n"
+        for name in ("dist/a.pdf", "combined.md"):
+            text = (self.root / name).read_text(encoding="utf-8")
+            self.assertIn(expected, text)
 
     def test_index_links(self):
         """Special characters in link targets are URL-encoded, slashes are not."""
