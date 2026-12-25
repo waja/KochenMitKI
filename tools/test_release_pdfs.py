@@ -13,7 +13,7 @@ import unicodedata
 import unittest
 from pathlib import Path
 
-from check_recipes import ROOT, find_recipes, parse
+from check_recipes import ROOT, find_recipes, parse, read_recipe
 from markdown_it import MarkdownIt
 from prepare_recipe import INFO, is_zero, plain
 from test_check_recipes import release_script
@@ -88,6 +88,13 @@ SAME_TITLE_VALUES = SAME_TITLE.replace('servings: ""', "servings: 4").replace(
     'version: ""', f'version: "1.0{"-lange-Version" * 8}"'
 )
 
+# A title and a file name with a link that is defined in the text of the recipe.
+REFERENCE = TOTAL.replace("Nur Gesamtzeit", "[Suppe][rezept]").replace(
+    "\nText\n", "\nText\n\n[rezept]: https://example.org\n"
+)
+# Text that looks like the markers of another recipe.
+MARKERS = TOTAL.replace("\nText\n", "\nTITELANFANG0X Text TITELEN**DE**0X\n")
+
 SPECIAL_INFO = r"Portionen: 2 # *große* \textbf{Teller} · Vorbereitung: 15 Minuten"
 VERSION = r"1.0--b # \textbf{x} {} $%&_~^ \undefined"
 
@@ -99,14 +106,14 @@ def normalize(text):
     return unicodedata.normalize("NFKC", text)
 
 
-def mark(text, number):
+def mark(text, markers):
     """Add marker paragraphs before and after the title of a recipe."""
     front, body = re.match(r"(---\n.*?\n---\n)(.*)", text, re.DOTALL).groups()
     tokens = MarkdownIt("commonmark").parse(body)
     start, end = next(token.map for token in tokens if token.tag == "h1")
     lines = body.split("\n")
-    lines[end:end] = ["", f"TITELENDE{number}X", ""]
-    lines[start:start] = ["", f"TITELANFANG{number}X", ""]
+    lines[end:end] = ["", markers[1], ""]
+    lines[start:start] = ["", markers[0], ""]
     return front + "\n".join(lines)
 
 
@@ -131,16 +138,26 @@ def pdf_pages(path, footer=False):
     ]
 
 
-def visible(blocks):
-    """Return the text that Pandoc shows for each of the Markdown blocks."""
+def visible(markdown):
+    """Return the text that Pandoc shows for Markdown, without empty lines."""
     result = subprocess.run(
         ["pandoc", "--from=markdown", "--to=plain", "--wrap=none"],
-        input="\n\n".join(blocks),
+        input=markdown,
         check=True,
         capture_output=True,
         text=True,
     )
-    return [line for line in normalize(result.stdout).split("\n") if line.strip()]
+    lines = normalize(result.stdout).split("\n")
+    return "\n".join(line for line in lines if line.strip())
+
+
+def unused_markers(texts):
+    """Return two words that appear in none of the texts, however they are formatted."""
+    taken = re.sub(r"[\W_]", "", "".join([*texts, *map(visible, texts)]))
+    start, end = "TITELANFANG", "TITELENDE"
+    while start in taken or end in taken:
+        start, end = f"{start}X", f"{end}X"
+    return start, end
 
 
 def words(text):
@@ -186,6 +203,12 @@ def unused(name, taken):
 
 class PatternTest(unittest.TestCase):
     """The patterns accept line breaks, but no other values."""
+
+    def test_unused_markers(self):
+        """Markers differ from existing text, even if only its formatting hides it."""
+        self.assertEqual(unused_markers(["Text"]), ("TITELANFANG", "TITELENDE"))
+        for text in ("TITELANFANG0X", "TITELEN**DE**", "TITELEND&#69;"):
+            self.assertEqual(unused_markers([text]), ("TITELANFANGX", "TITELENDEX"))
 
     def test_footer(self):
         """The version is complete and separate from the page number."""
@@ -251,12 +274,20 @@ class ReleaseTest(unittest.TestCase):
             ("same_title", SAME_TITLE),
             # Pandoc shows only the text of this link.
             ("[Suppe](notizen)", SAME_TITLE_VALUES),
+            ("[Suppe][rezept]", REFERENCE),
+            ("markers", MARKERS),
         ):
             texts[f"{category}/{unused(stem, stems)}.md"] = text
-        for number, (name, text) in enumerate(texts.items()):
+        start, end = unused_markers([*texts, *texts.values()])
+        cls.markers = {
+            Path(name).stem: (f"{start}{number}X", f"{end}{number}X")
+            for number, name in enumerate(texts)
+        }
+        for name, text in texts.items():
             (root / name).parent.mkdir(exist_ok=True)
-            (root / name).write_text(mark(text, number), encoding="utf-8")
-        cls.numbers = {Path(name).stem: number for number, name in enumerate(texts)}
+            (root / name).write_text(
+                mark(text, cls.markers[Path(name).stem]), encoding="utf-8"
+            )
         cls.recipes = {path.stem: parse(path) for path in find_recipes(root).values()}
 
         combined = unused("KochenMitKI_test", cls.recipes)
@@ -276,13 +307,16 @@ class ReleaseTest(unittest.TestCase):
         cls.footers = {stem: pdf_pages(path, True) for stem, path in paths.items()}
         files = (root / "recipe_list.txt").read_text(encoding="utf-8").split("\0")
         cls.order = [Path(name).stem for name in files[:-1]]
+        bodies = [read_recipe(root / name)[1] for name in files[:-1]]
+        # Pandoc resolves links in titles and file names within the whole document.
+        cls.expected = dict(zip(cls.order, map(visible, bodies)))
+        overview = "\n".join(f"- {stem} (v)" for stem in cls.order)
+        cls.expected_combined = visible("\n\n\\newpage\n\n".join([overview, *bodies]))
 
     def title(self, text, stem):
         """Return the title of a recipe and the values below it."""
-        number = self.numbers[stem]
-        found = re.findall(
-            f"TITELANFANG{number}X(.*?)TITELENDE{number}X", text, re.DOTALL
-        )
+        start, end = self.markers[stem]
+        found = re.findall(f"{start}(.*?){end}", text, re.DOTALL)
         self.assertEqual(len(found), 1, f"{stem} must appear once")
         return found[0].strip()
 
@@ -293,16 +327,19 @@ class ReleaseTest(unittest.TestCase):
 
     def test_order(self):
         """The recipes in the collection have the same order as in the overview."""
-        found = re.findall(r"TITELANFANG(\d+)X", self.combined)
-        self.assertEqual(found, [str(self.numbers[stem]) for stem in self.order])
+        starts = [self.markers[stem][0] for stem in self.order]
+        self.assertEqual(re.findall("|".join(starts), self.combined), starts)
 
     def test_values(self):
         """Both PDFs show exactly the nonempty and nonzero values below the title."""
-        titles = visible(f"# {plain(self.recipes[stem][1][0])}" for stem in self.order)
-        for stem, title in zip(self.order, titles, strict=True):
+        for stem in self.order:
             info = info_line(self.recipes[stem][0])
-            for text in (self.texts[stem], self.combined):
+            for text, expected in (
+                (self.texts[stem], self.expected[stem]),
+                (self.combined, self.expected_combined),
+            ):
                 with self.subTest(stem, combined=text is self.combined):
+                    title = self.title(expected, stem)
                     found = self.title(text, stem)
                     # The pattern itself would be an unreadable message.
                     match = re.fullmatch(title_pattern(title, info), found)
@@ -320,9 +357,9 @@ class ReleaseTest(unittest.TestCase):
     def test_overview(self):
         """The collection lists all recipes with the visible text of their file name."""
         # Pandoc reads the file names as Markdown.
-        entries = visible(f"- {stem} (v)" for stem in self.order)
+        entries = self.expected_combined.split("\n")[: len(self.order)]
         # The table of contents before the overview may contain the same words.
-        text = self.combined.partition("TITELANFANG")[0]
+        text = self.combined.partition(self.markers[self.order[0]][0])[0]
         text = text.rpartition("Included recipe versions:")[2]
         for stem, entry in zip(self.order, entries, strict=True):
             version = plain(self.recipes[stem][0]["version"]) or "unknown"
