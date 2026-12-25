@@ -291,6 +291,11 @@ class ReleaseTest(unittest.TestCase):
         self.assertCountEqual(self.texts, self.recipes)
         self.assertCountEqual(self.order, self.recipes)
 
+    def test_order(self):
+        """The recipes in the collection have the same order as in the overview."""
+        found = re.findall(r"TITELANFANG(\d+)X", self.combined)
+        self.assertEqual(found, [str(self.numbers[stem]) for stem in self.order])
+
     def test_values(self):
         """Both PDFs show exactly the nonempty and nonzero values below the title."""
         titles = visible(f"# {plain(self.recipes[stem][1][0])}" for stem in self.order)
@@ -316,7 +321,9 @@ class ReleaseTest(unittest.TestCase):
         """The collection lists all recipes with the visible text of their file name."""
         # Pandoc reads the file names as Markdown.
         entries = visible(f"- {stem} (v)" for stem in self.order)
-        text = self.combined.partition("Included recipe versions:")[2]
+        # The table of contents before the overview may contain the same words.
+        text = self.combined.partition("TITELANFANG")[0]
+        text = text.rpartition("Included recipe versions:")[2]
         for stem, entry in zip(self.order, entries, strict=True):
             version = plain(self.recipes[stem][0]["version"]) or "unknown"
             name = entry.rpartition("(v)")[0]
