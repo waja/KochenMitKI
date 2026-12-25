@@ -12,8 +12,14 @@ The template is the schema: `make check-recipes` compares every recipe with it.
 - Keep every key, even for simple dishes. Use the empty value where nothing applies
   (`[]`, `""`, `0`, `false`).
 - Keep the value types of the template. `servings` may also be a text such as `"2–3"`.
-- `vegetarian`, `vegan` and `gluten_free` are strictly `true` or `false`. If it depends on the
-  product used, choose `false` and explain it in `notes`.
+- `vegetarian`, `vegan` and `gluten_free` are strictly `true` or `false`. Use `true` only if it
+  is certain for the ingredients used. If it depends on the product, choose `false` and explain it
+  in `notes`.
+- Cheese often contains animal rennet, so a recipe with such cheese is `vegetarian: false`. State
+  this and the alternative with microbial rennet in `notes` and under `Tipps & Tricks`, because the
+  PDFs do not show the frontmatter.
+- `last_modified` is the date of the last change to the ingredients, quantities, times or steps.
+  Changes to the structure or added hints do not count.
 - `version` lives only here, not in the filename or the body.
 
 ## Sections
