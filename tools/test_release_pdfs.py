@@ -276,6 +276,7 @@ class ReleaseTest(unittest.TestCase):
             ("[Suppe](notizen)", SAME_TITLE_VALUES),
             ("[Suppe][rezept]", REFERENCE),
             ("markers", MARKERS),
+            ("draft", TOTAL.replace("---\n", "---\ndraft: true\n", 1)),
         ):
             texts[f"{category}/{unused(stem, stems)}.md"] = text
         start, end = unused_markers([*texts, *texts.values()])
@@ -288,7 +289,12 @@ class ReleaseTest(unittest.TestCase):
             (root / name).write_text(
                 mark(text, cls.markers[Path(name).stem]), encoding="utf-8"
             )
-        cls.recipes = {path.stem: parse(path) for path in find_recipes(root).values()}
+        cls.recipes = {
+            path.stem: parse(path)
+            for path in find_recipes(root).values()
+            # The release leaves out drafts.
+            if not read_recipe(path)[0].get("draft")
+        }
 
         combined = unused("KochenMitKI_test", cls.recipes)
         (root / "tools").symlink_to(ROOT / "tools")
@@ -321,7 +327,7 @@ class ReleaseTest(unittest.TestCase):
         return found[0].strip()
 
     def test_files(self):
-        """There is one PDF per recipe."""
+        """There is one PDF per recipe that is not a draft."""
         self.assertCountEqual(self.texts, self.recipes)
         self.assertCountEqual(self.order, self.recipes)
 

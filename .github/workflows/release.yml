@@ -12,9 +12,9 @@ on:
       - "tools/test_release_pdfs.py"
   push:
     tags:
-      - "*"
-#    branches:
-#      - master
+      - "v*"
+  # Only builds the PDFs, see build_pdfs
+  workflow_dispatch:
 
 # Mitigate CKV2_GHA_1: "Ensure top-level permissions are not set to write-all"
 permissions:
@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   lint-frontmatter:
-    if: github.ref_type == 'tag'
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/lint-frontmatter.yml
   test_pdfs:
     name: "📄 Test PDFs"
@@ -54,14 +54,10 @@ jobs:
       - name: Build and check the PDFs
         run: python3 tools/test_release_pdfs.py
 
-  publish_release:
-    name: "📢 Publish Release"
-    if: github.ref_type == 'tag'
+  build_pdfs:
+    name: "📄 Build PDFs"
     needs: lint-frontmatter
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: read
     steps:
       - *checkout
       - *install
@@ -80,7 +76,15 @@ jobs:
             -not -name 'combined.md' \
             -not -name '*.bak.md' \
             -print0 \
-            | sort -z > recipe_list.txt
+            | sort -z > all_recipes.txt
+
+          # Leave out drafts
+          while IFS= read -r -d '' file; do
+            draft=$(python3 tools/prepare_recipe.py draft "$file")
+            if [ "$draft" = false ]; then
+              printf '%s\0' "$file"
+            fi
+          done < all_recipes.txt > recipe_list.txt
 
           if [ ! -s recipe_list.txt ]; then
             echo "No recipes found – aborting." >&2
@@ -166,6 +170,28 @@ jobs:
             -V geometry:margin=2cm \
             -V fontsize=11pt \
             --toc --toc-depth=2
+
+      - name: Upload the PDFs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pdfs
+          path: dist/*.pdf
+          if-no-files-found: error
+
+  publish_release:
+    name: "📢 Publish Release"
+    if: github.event_name == 'push'
+    needs: build_pdfs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Download the PDFs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pdfs
+          path: dist
 
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:

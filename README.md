@@ -21,3 +21,17 @@ Diese Rezepte sind Ergebnisse dieses Hobbies.
 - [04 – Mediterran](04_Mediterran/)
 
 <!-- AUTO-GENERATED CATEGORIES: END -->
+
+## Releases
+
+Zu jedem [Release](https://github.com/waja/KochenMitKI/releases) gibt es die Rezepte als PDF:
+jedes Rezept einzeln und die ganze Sammlung in einer Datei. Die Sammlung nennt am Anfang den Tag,
+das Datum und die Version jedes enthaltenen Rezepts. Rezepte mit `draft: true` sind nicht enthalten.
+
+- **Release veröffentlichen:** Einen Tag pushen, der mit `v` beginnt, zum Beispiel `v1.0`. Der
+  Workflow [`release.yml`](.github/workflows/release.yml) prüft die Rezepte, baut die PDFs und hängt
+  sie an ein neues Release an.
+- **PDFs nur testen:** Den Workflow unter „Actions“ mit „Run workflow“ starten. Die PDFs liegen
+  danach als Artefakt `pdfs` am Workflow-Lauf, ein Release entsteht dabei nicht.
+
+Die Version eines Rezepts ist unabhängig vom Tag des Releases. Sie ändert sich nur mit dem Rezept.

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Prepare a recipe for the release PDFs and print it.
 
-Usage: prepare_recipe.py single|combined|footer|version FILE
+Usage: prepare_recipe.py single|combined|footer|version|draft FILE
 
 single    Markdown for the PDF of the recipe, with its title as metadata
 combined  Markdown for the collection, without metadata
 footer    LaTeX macro with the recipe version
 version   recipe version as Markdown text
+draft     "true" for a draft, otherwise "false"
 
 Frontmatter values are plain text, so Markdown and LaTeX syntax in them is escaped.
 """
@@ -80,6 +81,8 @@ def prepare(part, path):
     """Return the requested part of a recipe."""
     meta, body = read_recipe(path)
     version = plain(meta.get("version")) or "unknown"
+    if part == "draft":
+        return "true" if meta.get("draft") else "false"
     if part == "version":
         return escape_markdown(version)
     if part == "footer":

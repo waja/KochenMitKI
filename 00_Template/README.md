@@ -20,6 +20,7 @@ The template is the schema: `make check-recipes` compares every recipe with it.
   PDFs do not show `notes`.
 - The PDFs show `servings`, `prep_time`, `cook_time` and `total_time` below the title. Empty values
   and times of zero are left out. The PDF of a single recipe shows `version` in its footer.
+- `draft: true` leaves a recipe out of the release PDFs. `index.md` still lists it.
 - `last_modified` is the date of the last change to the ingredients, quantities, times or steps.
   Changes to the structure or added hints do not count.
 - `version` lives only here, not in the filename or the body.

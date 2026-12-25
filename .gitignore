@@ -1,5 +1,6 @@
 *.pdf
 dist/
 combined.md
+all_recipes.txt
 recipe_list.txt
 __pycache__/
