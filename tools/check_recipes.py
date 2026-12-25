@@ -165,7 +165,7 @@ def main():
     """Check all recipes and return the exit code."""
     schema, _, sections = parse(TEMPLATE)
     allowed = [name for name, _ in sections]
-    unmigrated = set(UNMIGRATED.read_text(encoding="utf-8").split())
+    unmigrated = set(UNMIGRATED.read_text(encoding="utf-8").splitlines())
     recipes = find_recipes(ROOT)
 
     failed = False
