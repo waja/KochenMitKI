@@ -44,6 +44,7 @@ jobs:
             python3-yaml \
             texlive-latex-base \
             texlive-fonts-recommended \
+            texlive-lang-german \
             texlive-latex-extra \
             texlive-xetex
 
