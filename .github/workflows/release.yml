@@ -58,6 +58,12 @@ jobs:
             exit 1
           fi
 
+          # Align tables with the text instead of centering them. Pandoc loads
+          # longtable only for documents that contain a table.
+          cat > pdf_header.tex <<'EOF'
+          \AtBeginDocument{\ifdefined\LTleft\setlength{\LTleft}{0pt}\fi}
+          EOF
+
           # Build one PDF per recipe
           while IFS= read -r -d '' file; do
             base=${file##*/}
@@ -67,6 +73,7 @@ jobs:
             pandoc "$file" \
               -o "dist/${base}.pdf" \
               --pdf-engine=xelatex \
+              --include-in-header=pdf_header.tex \
               -V geometry:margin=2cm \
               -V fontsize=11pt \
               -V footer="Recipe version ${ver}" \
@@ -94,8 +101,11 @@ jobs:
             echo ""
           } > combined.md
 
+          # Start every recipe on a new page
           while IFS= read -r -d '' file; do
             {
+              echo ""
+              printf '%s\n' '\newpage'
               echo ""
               awk 'NR==1 && $0=="---" { in_fm=1; next }
                    in_fm && $0=="---" { in_fm=0; next }
@@ -107,6 +117,7 @@ jobs:
           pandoc combined.md \
             -o "dist/KochenMitKI_${RELEASE_TAG_SAFE}.pdf" \
             --pdf-engine=xelatex \
+            --include-in-header=pdf_header.tex \
             -V geometry:margin=2cm \
             -V fontsize=11pt \
             --toc --toc-depth=2
