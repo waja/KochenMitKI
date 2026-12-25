@@ -12,7 +12,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 import yaml
-from check_recipes import ROOT, find_duplicates, find_recipes, parse_body
+from check_recipes import (
+    ROOT,
+    TEMPLATE,
+    check_images,
+    check_recipe,
+    find_duplicates,
+    find_recipes,
+    parse,
+    parse_body,
+)
 from prepare_recipe import escape_latex, escape_markdown, is_zero, prepare
 
 sys.path.insert(0, str(ROOT / "bin"))
@@ -117,6 +126,50 @@ class ParseBodyTest(unittest.TestCase):
         for before in ("Text\n", "- item", "1. item", "> quote", "### C", "```\n```"):
             body = f"# A\n\n## B\n\n{before}\n---\n"
             self.assertEqual(headings(body), (["A"], ["B"]))
+
+
+class CheckImagesTest(unittest.TestCase):
+    """Recipes must not use local images, because the PDFs would not show them."""
+
+    def test_local_images(self):
+        """They are found wherever Markdown renders an image."""
+        for body in (
+            "![Bild](../assets/a.png)",
+            "![Bild](/assets/a.png)",
+            "- Text ![](a.png 'Titel')",
+            "| A |\n| - |\n| ![Bild](a.png) |",
+            "[![Bild](a.png)](https://example.org)",
+            "![Bild][a]\n\n[a]: a.png",
+            "## A ![Bild](a.png)",
+        ):
+            with self.subTest(body):
+                self.assertEqual(len(check_images(f"# A\n\n{body}\n")), 1)
+
+    def test_other_text(self):
+        """Web images, links, code and comments are no local images."""
+        for body in (
+            "![Bild](https://example.org/a.png)",
+            "[Rezept](a.md)",
+            "`![Bild](a.png)`",
+            "```\n![Bild](a.png)\n```",
+            "<!-- ![Bild](a.png) -->",
+            "Fertig!",
+        ):
+            with self.subTest(body):
+                self.assertEqual(check_images(f"# A\n\n{body}\n"), [])
+
+    def test_recipe(self):
+        """The check of a recipe reports them."""
+        schema, _, sections = parse(TEMPLATE)
+        allowed = [name for name, _ in sections]
+        text = TEMPLATE.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "recipe.md"
+            path.write_text(text, encoding="utf-8")
+            before = check_recipe(path, schema, allowed)
+            path.write_text(f"{text}\n![Bild](a.png)\n", encoding="utf-8")
+            after = check_recipe(path, schema, allowed)
+        self.assertEqual(after, [*before, "local images are not supported: a.png"])
 
 
 class FindRecipesTest(unittest.TestCase):
