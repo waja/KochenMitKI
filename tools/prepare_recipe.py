@@ -43,6 +43,13 @@ def plain(value):
     return "" if value is None else " ".join(str(value).split())
 
 
+def is_zero(value):
+    """Tell whether a value consists only of zeros and units of time."""
+    units = r"min(uten?)?|std|stunden?|sek(unden?)?|tag(en?)?|h"
+    rest = re.sub(rf"[0\s.,:]|{units}", "", value, flags=re.IGNORECASE)
+    return "0" in value and not rest
+
+
 def escape_markdown(text):
     """Escape all ASCII punctuation, but dots only where they form an ellipsis."""
     return re.sub(r"[!-\-/:-@\[-`{-~]|\.(?=\.)", r"\\\g<0>", text)
@@ -59,7 +66,7 @@ def add_info(meta, body):
     info = " · ".join(
         f"**{label}:** {escape_markdown(value)}"
         for label, value in values.items()
-        if value and not re.match(r"0( |$)", value)
+        if value and not is_zero(value)
     )
     for token in MarkdownIt("commonmark").parse(body):
         if info and token.type == "heading_open" and token.tag == "h1":
