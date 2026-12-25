@@ -225,11 +225,12 @@ class FindRecipesTest(unittest.TestCase):
             self.assertIn(f"Text of {name!r}", combined)
 
     def test_servings_and_times(self):
-        """The PDFs show them below the title, but no empty or zero values."""
+        """The PDFs show them without comments and without empty or zero values."""
         self.create("01_A/a.md")
         (self.root / "01_A/a.md").write_text(
-            '---\nservings: "2–3"\nprep_time: "15 Minuten"\n'
-            'cook_time: "0 Minuten"\ntotal_time: ""\n---\n\n# A\n\n## B\n',
+            '---\nversion: "1.0" # comment\nservings: "2–3" # comment\n'
+            'prep_time: "15 Minuten"\ncook_time: "0 Minuten"\n'
+            'total_time: "" # comment\n---\n\n# A\n\n## B\n',
             encoding="utf-8",
         )
         self.release()
@@ -237,6 +238,9 @@ class FindRecipesTest(unittest.TestCase):
         for name in ("dist/a.pdf", "combined.md"):
             text = (self.root / name).read_text(encoding="utf-8")
             self.assertIn(expected, text)
+        self.assertIn("- a (v1.0)\n", text)
+        version = (self.root / "pdf_version.tex").read_text(encoding="utf-8")
+        self.assertEqual(version, "\\newcommand{\\recipeversion}{1.0}\n")
 
     def test_index_links(self):
         """Special characters in link targets are URL-encoded, slashes are not."""

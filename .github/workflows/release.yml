@@ -94,6 +94,7 @@ jobs:
           in_fm {
             value = $0
             sub(/^[^:]*: */, "", value)
+            sub(/ +#.*/, "", value)
           }
           in_fm && /^servings:/ { add("Portionen", value) }
           in_fm && /^prep_time:/ { add("Vorbereitung", value) }
@@ -108,7 +109,7 @@ jobs:
           while IFS= read -r -d '' file; do
             base=${file##*/}
             base=${base%.md}
-            ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
+            ver=$(awk -F': *' '/^version:/ {sub(/ +#.*/,"",$2); gsub(/"/,"",$2); print $2; exit}' "$file")
             ver=${ver:-unknown}
             printf '\\newcommand{\\recipeversion}{%s}\n' "$ver" > pdf_version.tex
             awk -f recipe_info.awk "$file" > recipe.md
@@ -137,7 +138,7 @@ jobs:
             while IFS= read -r -d '' file; do
               base=${file##*/}
               base=${base%.md}
-              ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
+              ver=$(awk -F': *' '/^version:/ {sub(/ +#.*/,"",$2); gsub(/"/,"",$2); print $2; exit}' "$file")
               ver=${ver:-unknown}
               echo "- ${base} (v${ver})"
             done < recipe_list.txt
