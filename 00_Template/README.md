@@ -25,6 +25,12 @@ The template is the schema: `make check-recipes` compares every recipe with it.
   Changes to the structure or added hints do not count.
 - `version` lives only here, not in the filename or the body.
 
+## Images
+
+Recipes must not embed images or other files from the repository, neither in Markdown nor in LaTeX.
+The PDFs would not show images with a path that works on GitHub. `make check-recipes` rejects such
+images in Markdown.
+
 ## Sections
 
 The order is fixed. Leave out optional sections that a dish does not need, instead of keeping

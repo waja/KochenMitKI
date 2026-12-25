@@ -127,14 +127,35 @@ def check_body(title, headings, sections, allowed):
     return errors
 
 
+def check_images(body):
+    """Reject images from local files, which are missing in the PDFs.
+
+    Pandoc looks for them in the root of the repository instead of the directory of
+    the recipe. Raw LaTeX is not checked.
+    """
+    sources = [
+        child.attrs["src"]
+        for token in MarkdownIt("commonmark").parse(body)
+        for child in token.children or ()
+        if child.type == "image"
+    ]
+    return [
+        f"local images are not supported: {source}"
+        for source in sources
+        if not re.match(r"(?:https?|data):", source, re.IGNORECASE)
+    ]
+
+
 def check_recipe(path, schema, allowed):
     """Return all deviations of one recipe from the template."""
     try:
-        meta, headings, sections = parse(path)
+        meta, body = read_recipe(path)
     except (TypeError, ValueError, yaml.YAMLError) as error:
         return [str(error)]
-    return check_frontmatter(meta, schema) + check_body(
-        meta.get("title"), headings, sections, allowed
+    return (
+        check_frontmatter(meta, schema)
+        + check_body(meta.get("title"), *parse_body(body), allowed)
+        + check_images(body)
     )
 
 
