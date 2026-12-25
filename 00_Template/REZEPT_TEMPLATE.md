@@ -72,6 +72,10 @@ _Eignet sich zum Einfrieren: ja / nein._
 2. Schritt 2
 3. Schritt 3
 
+## Beilagen
+
+- **Beilage 1:** Kurz beschreiben, warum sie passt oder wie sie zubereitet wird.
+
 ## Varianten
 
 - **Vegan:** Milch durch Haferdrink ersetzen, Käse weglassen.

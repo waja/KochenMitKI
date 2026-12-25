@@ -6,14 +6,24 @@ on:
       - "**/*.md"
       - ".yamllint"
       - ".github/workflows/lint-frontmatter.yml"
+      - ".github/workflows/release.yml"
+      - "bin/make_index.py"
       - "tools/yamllint-recipes.sh"
+      - "tools/check_recipes.py"
+      - "tools/test_check_recipes.py"
+      - "tools/unmigrated-recipes.txt"
       - "tools/tasks.mk"
   pull_request:
     paths:
       - "**/*.md"
       - ".yamllint"
       - ".github/workflows/lint-frontmatter.yml"
+      - ".github/workflows/release.yml"
+      - "bin/make_index.py"
       - "tools/yamllint-recipes.sh"
+      - "tools/check_recipes.py"
+      - "tools/test_check_recipes.py"
+      - "tools/unmigrated-recipes.txt"
       - "tools/tasks.mk"
   workflow_call:
 
@@ -35,19 +45,27 @@ jobs:
           set -euo pipefail
           ver=$(awk -F= '/^YAMLLINT_VERSION=/{print $2; exit}' tools/tasks.mk)
           echo "yamllint=${ver}" >> "$GITHUB_OUTPUT"
+          ver=$(awk -F= '/^MARKDOWN_IT_VERSION=/{print $2; exit}' tools/tasks.mk)
+          echo "markdown-it-py=${ver}" >> "$GITHUB_OUTPUT"
 
-      - name: Install yamllint
-        run: python -m pip install "yamllint==${{ steps.versions.outputs.yamllint }}"
+      - name: Install yamllint and markdown-it-py
+        run: |
+          python -m pip install \
+            "yamllint==${{ steps.versions.outputs.yamllint }}" \
+            "markdown-it-py==${{ steps.versions.outputs.markdown-it-py }}"
 
       - name: Lint recipe frontmatter
         run: |
-          set -euo pipefail
-          mapfile -t files < <(find . -type f -name '*.md' \
-            -not -path './.github/*' \
-            -not -path './dist/*' \
-            -not -path './tools/*' \
+          # Same files as in tools/check_recipes.py, plus the template
+          find . -regex './[0-9]+_[^/]*/[^/]*' -type f -name '*.md' \
             -not -name 'README.md' \
             -not -name 'index.md' \
             -not -name 'combined.md' \
-            -not -name '*.bak.md')
-          ./tools/yamllint-recipes.sh "${files[@]}"
+            -not -name '*.bak.md' \
+            -exec ./tools/yamllint-recipes.sh {} +
+
+      - name: Test the recipe check
+        run: python tools/test_check_recipes.py
+
+      - name: Check recipes against the template
+        run: python tools/check_recipes.py

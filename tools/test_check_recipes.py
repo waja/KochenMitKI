@@ -1,0 +1,243 @@
+"""Tests for check_recipes.py."""
+
+import importlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+from check_recipes import ROOT, find_duplicates, find_recipes, parse_body
+
+sys.path.insert(0, str(ROOT / "bin"))
+make_index = importlib.import_module("make_index")
+
+LINT_FILES = (".github/workflows/lint-frontmatter.yml", "tools/tasks.mk")
+
+
+def release_script():
+    """Return the shell script that builds the PDFs of a release."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    steps = yaml.safe_load(workflow)["jobs"]["publish_release"]["steps"]
+    return next(step["run"] for step in steps if "recipe_list" in step.get("run", ""))
+
+
+def headings(body):
+    """Return the level-1 and level-2 headings that the checker finds."""
+    titles, sections = parse_body(body)
+    return titles, [name for name, _ in sections]
+
+
+class ParseBodyTest(unittest.TestCase):
+    """Only headings that are rendered as such are counted."""
+
+    def test_comment_opener_in_code_block(self):
+        """It does not hide the rest of the recipe."""
+        for fence in ("```", "~~~~"):
+            body = f"# A\n\n{fence}html\n<!-- open\n{fence}\n\n## B\n\nText\n"
+            self.assertEqual(headings(body), (["A"], ["B"]))
+
+    def test_unclosed_comment(self):
+        """It hides the rest of the recipe."""
+        self.assertEqual(headings("# A\n\n## B\n\n<!-- open\n\n## C\n"), (["A"], ["B"]))
+
+    def test_hidden_headings(self):
+        """Headings in comments and code blocks are ignored."""
+        hidden = "# X\n\n## X\n\nX\n===\n\nX\n---\n"
+        for start, end in (("<!--", "-->"), ("```", "```"), ("~~~", "~~~")):
+            body = f"# A\n\n{start}\n{hidden}{end}\n\n## B\n"
+            self.assertEqual(headings(body), (["A"], ["B"]))
+
+    def test_code_fence_in_comment(self):
+        """It does not start a code block."""
+        self.assertEqual(headings("# A\n\n<!--\n```\n-->\n\n## B\n"), (["A"], ["B"]))
+
+    def test_underlined_headings(self):
+        """They are equivalent to headings with "#"."""
+        self.assertEqual(headings("A\n===\n\nB\n---\n\nText\n"), (["A"], ["B"]))
+
+    def test_multiline_heading(self):
+        """All lines of an underlined heading belong to its name."""
+        self.assertEqual(headings("# A\n\nX\nB\n---\n"), (["A"], ["X\nB"]))
+
+    def test_hash_in_heading(self):
+        """A leading "#1" is text, closing hashes are not."""
+        self.assertEqual(headings("#1 A\n===\n\n## B ##\n"), (["#1 A"], ["B"]))
+
+    def test_code_block_in_list(self):
+        """It ends within the list."""
+        body = "# A\n\n- ```text\n  # X\n  ```\n\n## B\n\n# C\n"
+        self.assertEqual(headings(body), (["A", "C"], ["B"]))
+
+    def test_nested_headings(self):
+        """Headings in lists and quotes are rendered as headings, too."""
+        body = "# A\n\n- # B\n- ## C\n\n> D\n> ===\n"
+        self.assertEqual(headings(body), (["A", "B", "D"], ["C"]))
+
+    def test_section_content(self):
+        """A comment alone is not content."""
+        for content, expected in (
+            ("", False),
+            ("<!-- comment -->", False),
+            ("<!-- a -->\n<!-- b -->", False),
+            ("<!-- open", False),
+            ("<!-- a --> Text <!-- b -->", True),
+            ("```html\n<!-- code -->\n```", True),
+            ("    <!-- code -->", True),
+            ("- item", True),
+            ("---", True),
+            ("### B", False),
+            ("### B\n\nText", True),
+        ):
+            with self.subTest(content):
+                sections = parse_body(f"## A\n\n{content}\n")[1]
+                self.assertEqual(sections, [("A", expected)])
+
+    def test_nested_section_content(self):
+        """Sections in quotes and lists have content like any other."""
+        for body, expected in (
+            ("> ## A\n>\n> Text\n", True),
+            ("> ## A\n>\n> ```\n> code\n> ```\n", True),
+            ("- ## A\n\n  Text\n", True),
+            ("> ## A\n\nText\n", True),
+            ("> ## A\n", False),
+            ("> ## A\n>\n> <!-- comment -->\n", False),
+        ):
+            with self.subTest(body):
+                self.assertEqual(parse_body(body)[1], [("A", expected)])
+
+    def test_horizontal_rules(self):
+        """Dashes only underline a heading below a text line."""
+        for before in ("Text\n", "- item", "1. item", "> quote", "### C", "```\n```"):
+            body = f"# A\n\n## B\n\n{before}\n---\n"
+            self.assertEqual(headings(body), (["A"], ["B"]))
+
+
+class FindRecipesTest(unittest.TestCase):
+    """The checker, the index, the release and the lint select the same files."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.root)
+
+    def select(self):
+        """Return the recipes that all of them agree on."""
+        checked = list(find_recipes(self.root))
+
+        with patch.object(make_index, "ROOT", self.root):
+            indexed = [
+                path.relative_to(self.root).as_posix()
+                for category in make_index.find_categories()
+                for path in make_index.find_recipes(category)
+            ]
+
+        self.assertEqual(checked, indexed)
+        self.assertEqual(checked, self.find(".github/workflows/release.yml"))
+        for path in LINT_FILES:
+            linted = self.find(path)
+            recipes = [name for name in linted if not name.startswith("00_Template/")]
+            self.assertEqual(checked, recipes)
+        return checked
+
+    def find(self, path):
+        """Return the files that the find command for recipes in a file selects."""
+        text = (ROOT / path).read_text(encoding="utf-8")
+        command = re.search(r"find \. -regex .*?(?=-print0|-exec)", text, re.DOTALL)[0]
+        result = subprocess.run(
+            ["bash", "-c", command + "-print0"],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return sorted(name[2:] for name in result.stdout.split("\0")[:-1])
+
+    def create(self, *names):
+        """Create empty files."""
+        for name in names:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+
+    def test_category_names(self):
+        """Categories start with a number and an underscore."""
+        self.create("01_A/a.md", "2_B/b.md", "103_C_D/c.md")
+        self.create("01foo_bar/x.md", "01-A/x.md", "A_01/x.md", "_A/x.md", "٣_A/x.md")
+        self.create("00_Template/x.md", "docs/x.md", "docs/01_A/x.md")
+        self.assertEqual(self.select(), ["01_A/a.md", "103_C_D/c.md", "2_B/b.md"])
+
+    def test_lint_covers_template(self):
+        """The frontmatter lint checks the template, but no notes below it."""
+        self.create("00_Template/README.md", "00_Template/a.md", "00_Template/b/c.md")
+        for path in LINT_FILES:
+            self.assertEqual(self.find(path), ["00_Template/a.md"])
+
+    def test_files(self):
+        """Recipes are regular Markdown files directly within a category."""
+        self.create("01_A/recipe.md", "01_A/sub/nested.md", "01_A/note.txt")
+        self.create("01_A/README.md", "01_A/index.md", "01_A/combined.md")
+        self.create("01_A/old.bak.md", "01_A/directory.md/note.txt", "02_root.md")
+        self.create("docs/other.md")
+        (self.root / "01_A/link.md").symlink_to(self.root / "docs/other.md")
+        (self.root / "03_Linked").symlink_to(self.root / "docs")
+        self.assertEqual(self.select(), ["01_A/recipe.md"])
+
+    def test_newline_in_filename(self):
+        """The release builds a PDF for recipes with a newline in the filename."""
+        names = ["01_A/new\nline.md", "01_A/plain\n.md", "01_A/plain.md"]
+        self.create(*names)
+        self.assertEqual(self.select(), names)
+        for name in names:
+            text = f"---\nversion: 1.0\n---\nText of {name!r}\n"
+            (self.root / name).write_text(text, encoding="utf-8")
+
+        # A stand-in for pandoc that copies its input to the output file.
+        pandoc = self.root / "bin/pandoc"
+        pandoc.parent.mkdir()
+        pandoc.write_text('#!/bin/sh\ncp "$1" "$3"\n', encoding="utf-8")
+        pandoc.chmod(0o755)
+        subprocess.run(
+            ["bash", "-c", release_script()],
+            cwd=self.root,
+            check=True,
+            env={
+                "PATH": f"{pandoc.parent}:{os.environ['PATH']}",
+                "GITHUB_REF_NAME": "test",
+            },
+        )
+
+        built = sorted(path.name for path in (self.root / "dist").iterdir())
+        self.assertEqual(
+            built,
+            ["KochenMitKI_test.pdf", "new\nline.pdf", "plain\n.pdf", "plain.pdf"],
+        )
+        combined = (self.root / "combined.md").read_text(encoding="utf-8")
+        for name in names:
+            self.assertIn(f"- {Path(name).stem} (v1.0)", combined)
+            self.assertIn(f"Text of {name!r}", combined)
+
+    def test_index_links(self):
+        """Special characters in link targets are URL-encoded, slashes are not."""
+        self.create("01_A b/new\nline (1).md")
+        recipe = self.root / "01_A b/new\nline (1).md"
+        recipe.write_text("---\ntitle: Title\n---\n", encoding="utf-8")
+        with patch.object(make_index, "ROOT", self.root):
+            categories = make_index.find_categories()
+            recipes = make_index.generate_recipe_list(categories)
+            links = make_index.generate_category_list(categories)
+        self.assertIn("- [Title](01_A%20b/new%0Aline%20%281%29.md)", recipes)
+        self.assertEqual(links, "- [01 – A b](01_A%20b/)")
+
+    def test_duplicate_filenames(self):
+        """Filenames are unique across categories, as they name the PDFs."""
+        self.create("01_A/a.md", "01_A/b.md", "02_B/a.md", "03_C/c.md")
+        self.assertEqual(find_duplicates(find_recipes(self.root)), ["02_B/a.md"])
+
+
+if __name__ == "__main__":
+    unittest.main()

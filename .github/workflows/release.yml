@@ -43,19 +43,15 @@ jobs:
 
           mkdir -p dist
 
-          find . -type f -name '*.md' \
-            -not -path './.github/*' \
-            -not -path './bin/*' \
-            -not -path './dist/*' \
+          # Same files as in tools/check_recipes.py and bin/make_index.py
+          find . -regex './[0-9]+_[^/]*/[^/]*' -type f -name '*.md' \
             -not -path './00_Template/*' \
-            -not -path './tools/*' \
             -not -name 'README.md' \
             -not -name 'index.md' \
             -not -name 'combined.md' \
             -not -name '*.bak.md' \
             -print0 \
-            | sort -z \
-            | tr '\0' '\n' > recipe_list.txt
+            | sort -z > recipe_list.txt
 
           if [ ! -s recipe_list.txt ]; then
             echo "No recipes found – aborting." >&2
@@ -63,8 +59,9 @@ jobs:
           fi
 
           # Build one PDF per recipe
-          while IFS= read -r file; do
-            base=$(basename "$file" .md)
+          while IFS= read -r -d '' file; do
+            base=${file##*/}
+            base=${base%.md}
             ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
             ver=${ver:-unknown}
             pandoc "$file" \
@@ -87,8 +84,9 @@ jobs:
             echo ""
             echo "Included recipe versions:"
             echo ""
-            while IFS= read -r file; do
-              base=$(basename "$file" .md)
+            while IFS= read -r -d '' file; do
+              base=${file##*/}
+              base=${base%.md}
               ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
               ver=${ver:-unknown}
               echo "- ${base} (v${ver})"
@@ -96,7 +94,7 @@ jobs:
             echo ""
           } > combined.md
 
-          while IFS= read -r file; do
+          while IFS= read -r -d '' file; do
             {
               echo ""
               awk 'NR==1 && $0=="---" { in_fm=1; next }

@@ -7,6 +7,8 @@ NODE_VERSION=26
 PYTHON_VERSION=3.15-slim
 # renovate: datasource=pypi depName=yamllint versioning=pep440
 YAMLLINT_VERSION=1.38.0
+# renovate: datasource=pypi depName=markdown-it-py versioning=pep440
+MARKDOWN_IT_VERSION=4.4.0
 # renovate: datasource=npm depName=prettier versioning=semver
 PRETTIER_VERSION=3.10.3
 # renovate: datasource=docker depName=mvdan/shfmt versioning=docker
@@ -23,6 +25,7 @@ help:
 	@echo "  make lint-md    - Check Markdown files (markdownlint, no --fix)"
 	@echo "  make fix-md     - Auto-fix Markdown files"
 	@echo "  make yamllint   - Check YAML frontmatter in recipe markdown files"
+	@echo "  make check-recipes - Check recipes against the recipe template"
 	@echo "  make lint-text  - Check Markdown files with textlint"
 	@echo "  make fix-text   - Autofix Markdown files with textlint"
 	@echo "  make format     - Format all files with Prettier"
@@ -72,15 +75,22 @@ fix-shfmt:
 yamllint:
 	docker run --rm -v "$(CURDIR)":/workspace -w /workspace python:$(PYTHON_VERSION) bash -c \
 		'pip install $(PIP_FLAGS) yamllint==$(YAMLLINT_VERSION) && \
-		 ./tools/yamllint-recipes.sh \
-		   $$(find . -type f -name "*.md" \
-		       -not -path "./.github/*" \
-		       -not -path "./dist/*" \
-		       -not -path "./tools/*" \
-		       -not -name "README.md" \
-		       -not -name "index.md" \
-		       -not -name "combined.md" \
-		       -not -name "*.bak.md")'
+		 find . -regex "./[0-9]+_[^/]*/[^/]*" -type f -name "*.md" \
+		   -not -name "README.md" \
+		   -not -name "index.md" \
+		   -not -name "combined.md" \
+		   -not -name "*.bak.md" \
+		   -exec ./tools/yamllint-recipes.sh {} +'
+
+# ---------- Recipe structure ----------
+# PyYAML is installed as a dependency of yamllint.
+.PHONY: check-recipes
+check-recipes:
+	docker run --rm -v "$(CURDIR)":/workspace -w /workspace python:$(PYTHON_VERSION) bash -c \
+		"pip install $(PIP_FLAGS) yamllint==$(YAMLLINT_VERSION) \
+		   markdown-it-py==$(MARKDOWN_IT_VERSION) && \
+		 python tools/test_check_recipes.py && \
+		 python tools/check_recipes.py"
 
 # ---------- textlint ----------
 .PHONY: lint-text
@@ -158,7 +168,8 @@ fix-ruff:
 .PHONY: pylint
 pylint:
 	docker run --rm -v "$(CURDIR)":/workspace -w /workspace python:$(PYTHON_VERSION) bash -c \
-		'pip install $(PIP_FLAGS) pylint && \
+		'pip install $(PIP_FLAGS) pylint yamllint==$(YAMLLINT_VERSION) \
+		   markdown-it-py==$(MARKDOWN_IT_VERSION) && \
 		 pylint $$(find . -name "*.py" -not -path "./.git/*")'
 
 # ---------- Combined Fixes ----------
@@ -169,7 +180,7 @@ fix: format fix-md fix-text fix-black fix-isort fix-ruff fix-shfmt
 
 # ---------- Combined Tests ----------
 .PHONY: check
-check: check-fmt lint-md lint-text yamllint shfmt black flake8 isort ruff pylint
+check: check-fmt lint-md lint-text yamllint check-recipes shfmt black flake8 isort ruff pylint
 	@echo "All checks passed."
 
 # ---------- Add new tools below this line ----------

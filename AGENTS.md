@@ -13,6 +13,10 @@ The shared [waja/waja AGENTS.md](https://github.com/waja/waja/blob/main/AGENTS.m
 - Keep source code, identifiers, code comments, workflow configuration, and technical project documentation in English.
 - The German preference is a limited exception for recipe-related issue/PR communication; it does not change the default language for technical project work.
 
+## Recipes
+
+- Create and change recipes according to `00_Template/README.md` and verify them with `make check-recipes`.
+
 ## Linting and validation
 
 - When changing source files, recipes, configuration, or GitHub Actions workflows, review the Super-Linter configuration in `.github/workflows/test.yml`.

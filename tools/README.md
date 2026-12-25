@@ -17,6 +17,15 @@ Run `make help` from the repository root to see the available targets.
 - `make lint-md` – Check Markdown files with markdownlint (no changes)
 - `make fix-md` – autofix Markdown files with markdownlint
 
+### Recipes
+
+- `make yamllint` – Check the YAML syntax and style of the recipe frontmatter
+- `make check-recipes` – Check recipes against the [recipe template](../00_Template/README.md),
+  after running the tests of the check itself
+
+Recipes listed in `unmigrated-recipes.txt` still use the old format and are skipped. Remove a
+recipe from the list when migrating it. New recipes must not be added to it.
+
 ### Formatting
 
 - `make format` – Format all files with Prettier
