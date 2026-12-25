@@ -60,20 +60,42 @@ SPECIAL_INFO = (
 VERSION = r"1.0--b # \textbf{x} {} $%&_~^ \undefined"
 
 
-def pdf_text(path):
-    """Return the text of a PDF with single spaces."""
+def pdf_pages(path):
+    """Return the text of each page of a PDF with single spaces."""
     result = subprocess.run(
         ["pdftotext", "-layout", str(path), "-"],
         check=True,
         capture_output=True,
         text=True,
     )
-    return " ".join(result.stdout.split())
+    return [" ".join(page.split()) for page in result.stdout.split("\f")]
 
 
-def squash(text):
-    """Return only letters and digits, as line breaks and quotes differ in PDFs."""
-    return re.sub(r"[\W_]", "", text)
+def words(text):
+    """Return a pattern for a heading, whose quotes and line breaks differ in PDFs."""
+    return r"[\W_]*".join(re.sub(r"[\W_]", "", text))
+
+
+def literal(text):
+    """Return a pattern for this text with line breaks and quotes as in PDFs."""
+    chars = [re.escape(char) for char in text.replace(" ", "")]
+    return "(?:- | )?".join(chars).replace('"', '["”]')
+
+
+def split_recipes(pages, recipes):
+    """Return the text of each recipe in the collection, given in the same order."""
+    texts = {}
+    # Going backwards never reaches the table of contents and keeps recipes with
+    # the same title apart, as every recipe starts on a new page.
+    for stem, (_, titles, _) in reversed(recipes.items()):
+        start = len(pages) - 1
+        while start >= 0 and not re.match(words(titles[0]), pages[start]):
+            start -= 1
+        if start < 0:
+            raise AssertionError(f"{stem} is missing in the collection")
+        texts[stem] = " ".join(pages[start:])
+        pages = pages[:start]
+    return texts
 
 
 def unused(name, taken):
@@ -122,8 +144,14 @@ class ReleaseTest(unittest.TestCase):
                 "GITHUB_REF_NAME": combined.removeprefix("KochenMitKI_"),
             },
         )
-        cls.texts = {path.stem: pdf_text(path) for path in (root / "dist").iterdir()}
-        cls.combined = cls.texts.pop(combined)
+        pages = {path.stem: pdf_pages(path) for path in (root / "dist").iterdir()}
+        order = (root / "recipe_list.txt").read_text(encoding="utf-8").split("\0")[:-1]
+        stems = [Path(name).stem for name in order]
+        cls.sections = split_recipes(
+            pages[combined], {stem: cls.recipes[stem] for stem in stems}
+        )
+        cls.combined = " ".join(pages.pop(combined))
+        cls.texts = {stem: " ".join(text) for stem, text in pages.items()}
 
     def test_files(self):
         """There is one PDF per recipe."""
@@ -138,18 +166,20 @@ class ReleaseTest(unittest.TestCase):
                 for label, value in values.items()
                 if value and not is_zero(value)
             }
-            info = "".join(squash(label + value) for label, value in shown.items())
+            info = " · ".join(f"{label}: {value}" for label, value in shown.items())
             # The last match is the recipe itself, not the table of contents.
-            start = re.compile(f"{squash(titles[0])}(.*?){squash(sections[0][0])}")
-            for text in (self.texts[stem], self.combined):
-                with self.subTest(stem, combined=text is self.combined):
-                    line = start.findall(squash(text))[-1]
-                    self.assertTrue(line.startswith(info), line)
+            start = re.compile(f"{words(titles[0])}(.*?){words(sections[0][0])}")
+            for text in (self.texts[stem], self.sections[stem]):
+                with self.subTest(stem, combined=text is self.sections[stem]):
+                    line = start.findall(text)[-1]
+                    # The pattern itself would be an unreadable message.
+                    found = re.match(rf"[\W_]*{literal(info)}(?!\w)", line)
+                    self.assertTrue(found, f"{info!r} not found in {line!r}")
                     for label in values.keys() - shown.keys():
-                        self.assertNotIn(label, line)
-            version = plain(meta["version"])
+                        self.assertNotIn(f"{label}:", line)
+            version = plain(meta["version"]) or "unknown"
             self.assertIn(f"Rezeptversion {version} 1", self.texts[stem])
-            self.assertIn(f"{stem} (v{version})", self.combined)
+            self.assertIn(f"{plain(stem)} (v{version})", self.combined)
 
     def test_special_values(self):
         """Values appear literally and below an underlined title."""

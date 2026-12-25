@@ -45,8 +45,8 @@ def plain(value):
 
 def is_zero(value):
     """Tell whether a value consists only of zeros and units of time."""
-    units = r"min(uten?)?|std|stunden?|sek(unden?)?|tag(en?)?|h"
-    rest = re.sub(rf"[0\s.,:]|{units}", "", value, flags=re.IGNORECASE)
+    units = r"min(uten?)?|std|stunden?|sek(unden?)?|tag(en?)?|h|s"
+    rest = re.sub(rf"[0\s.,:]|{units}|und", "", value, flags=re.IGNORECASE)
     return "0" in value and not rest
 
 

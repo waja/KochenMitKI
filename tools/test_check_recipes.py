@@ -254,12 +254,13 @@ class FindRecipesTest(unittest.TestCase):
         for value in (
             *("0", "0 Minuten", "00 Minuten", "0,0 Minuten", "0.0 Std.", "0:00"),
             *("00:00 h", "0h", "0 Min.", "0 Stunden", "0 Stunden 0 Minuten"),
+            *("0 Stunden und 0 Minuten", "0 s"),
         ):
             self.assertTrue(is_zero(value), value)
         for value in (
             *("0,5 Stunden", "00:30", "0:05", "10 Minuten", "100", "1 Stunde"),
             *("0 Stunden 20 Minuten", "0–10 Minuten", "über Nacht", "Minuten", ""),
-            "0 Minuten, plus Ruhezeit",
+            *("0 Stunden und 20 Minuten", "0 Minuten, plus Ruhezeit", "und"),
         ):
             self.assertFalse(is_zero(value), value)
 
