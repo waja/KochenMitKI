@@ -221,6 +221,18 @@ class FindRecipesTest(unittest.TestCase):
             self.assertIn(f"- {Path(name).stem} (v1.0)", combined)
             self.assertIn(f"Text of {name!r}", combined)
 
+    def test_index_links(self):
+        """Special characters in link targets are URL-encoded, slashes are not."""
+        self.create("01_A b/new\nline (1).md")
+        recipe = self.root / "01_A b/new\nline (1).md"
+        recipe.write_text("---\ntitle: Title\n---\n", encoding="utf-8")
+        with patch.object(make_index, "ROOT", self.root):
+            categories = make_index.find_categories()
+            recipes = make_index.generate_recipe_list(categories)
+            links = make_index.generate_category_list(categories)
+        self.assertIn("- [Title](01_A%20b/new%0Aline%20%281%29.md)", recipes)
+        self.assertEqual(links, "- [01 – A b](01_A%20b/)")
+
     def test_duplicate_filenames(self):
         """Filenames are unique across categories, as they name the PDFs."""
         self.create("01_A/a.md", "01_A/b.md", "02_B/a.md", "03_C/c.md")

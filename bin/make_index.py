@@ -3,6 +3,7 @@
 
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -130,7 +131,7 @@ def generate_category_list(categories):
 
     for category in categories:
         label = category_name(category)
-        relative_path = category.relative_to(ROOT).as_posix()
+        relative_path = quote(category.relative_to(ROOT).as_posix())
 
         lines.append(f"- [{label}]({relative_path}/)")
 
@@ -158,7 +159,7 @@ def generate_recipe_list(categories):
                 continue
 
             title, description = metadata
-            relative_path = recipe.relative_to(ROOT).as_posix()
+            relative_path = quote(recipe.relative_to(ROOT).as_posix())
 
             lines.append(f"- [{title}]({relative_path})")
 
