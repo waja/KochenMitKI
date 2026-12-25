@@ -82,20 +82,19 @@ def literal(text):
     return "(?:- | )?".join(chars).replace('"', '["”]')
 
 
-def split_recipes(pages, recipes):
-    """Return the text of each recipe in the collection, given in the same order."""
-    texts = {}
-    # Going backwards never reaches the table of contents and keeps recipes with
-    # the same title apart, as every recipe starts on a new page.
-    for stem, (_, titles, _) in reversed(recipes.items()):
-        start = len(pages) - 1
-        while start >= 0 and not re.match(words(titles[0]), pages[start]):
-            start -= 1
-        if start < 0:
-            raise AssertionError(f"{stem} is missing in the collection")
-        texts[stem] = " ".join(pages[start:])
-        pages = pages[:start]
-    return texts
+def info_line(meta):
+    """Return the nonempty and nonzero values of a recipe as shown in the PDFs."""
+    values = {label: plain(meta[key]) for key, label in INFO.items()}
+    return " · ".join(
+        f"{label}: {value}"
+        for label, value in values.items()
+        if value and not is_zero(value)
+    )
+
+
+def after_title(title):
+    """Return a pattern for a title that is directly followed by values."""
+    return re.compile(rf"[\W_]*{words(title)}[\W_]*((?:{'|'.join(INFO.values())}):.*)")
 
 
 def unused(name, taken):
@@ -145,41 +144,53 @@ class ReleaseTest(unittest.TestCase):
             },
         )
         pages = {path.stem: pdf_pages(path) for path in (root / "dist").iterdir()}
-        order = (root / "recipe_list.txt").read_text(encoding="utf-8").split("\0")[:-1]
-        stems = [Path(name).stem for name in order]
-        cls.sections = split_recipes(
-            pages[combined], {stem: cls.recipes[stem] for stem in stems}
-        )
-        cls.combined = " ".join(pages.pop(combined))
+        cls.order = [
+            Path(name).stem
+            for name in (root / "recipe_list.txt").read_text("utf-8").split("\0")[:-1]
+        ]
+        cls.pages = pages.pop(combined)
+        cls.combined = " ".join(cls.pages)
         cls.texts = {stem: " ".join(text) for stem, text in pages.items()}
 
     def test_files(self):
         """There is one PDF per recipe."""
         self.assertCountEqual(self.texts, self.recipes)
 
+    def check_info(self, expected, found):
+        """Compare the values of recipes with the text that follows their titles."""
+        self.assertEqual(len(expected), len(found), f"{expected} not found in {found}")
+        for info, text in zip(expected, found):
+            # Neither a longer number nor another value may follow.
+            match = re.match(rf"{literal(info)}(?!\w|[.,]\w| ·)", text)
+            self.assertTrue(match, f"{info!r} not found in {text[:200]!r}")
+
     def test_recipes(self):
         """Both PDFs show exactly the nonempty and nonzero values of every recipe."""
-        for stem, (meta, titles, sections) in self.recipes.items():
-            values = {label: plain(meta[key]) for key, label in INFO.items()}
-            shown = {
-                label: value
-                for label, value in values.items()
-                if value and not is_zero(value)
-            }
-            info = " · ".join(f"{label}: {value}" for label, value in shown.items())
-            # The last match is the recipe itself, not the table of contents.
-            start = re.compile(f"{words(titles[0])}(.*?){words(sections[0][0])}")
-            for text in (self.texts[stem], self.sections[stem]):
-                with self.subTest(stem, combined=text is self.sections[stem]):
-                    line = start.findall(text)[-1]
-                    # The pattern itself would be an unreadable message.
-                    found = re.match(rf"[\W_]*{literal(info)}(?!\w)", line)
-                    self.assertTrue(found, f"{info!r} not found in {line!r}")
-                    for label in values.keys() - shown.keys():
-                        self.assertNotIn(f"{label}:", line)
-            version = plain(meta["version"]) or "unknown"
-            self.assertIn(f"Rezeptversion {version} 1", self.texts[stem])
-            self.assertIn(f"{plain(stem)} (v{version})", self.combined)
+        for stem, (meta, titles, _) in self.recipes.items():
+            pattern = after_title(titles[0])
+            with self.subTest(stem):
+                info = info_line(meta)
+                found = pattern.findall(self.texts[stem])
+                self.check_info([info] if info else [], found)
+                version = plain(meta["version"]) or "unknown"
+                self.assertRegex(
+                    self.texts[stem], literal(f"Rezeptversion {version} 1")
+                )
+                self.assertRegex(
+                    self.combined, rf"{words(stem)}[\W_]*{literal(f'(v{version})')}"
+                )
+            with self.subTest(stem, combined=True):
+                # Recipes start on a new page and keep their order.
+                matches = [pattern.match(page) for page in self.pages]
+                same = [
+                    info_line(self.recipes[other][0])
+                    for other in self.order
+                    if words(self.recipes[other][1][0]) == words(titles[0])
+                ]
+                self.check_info(
+                    [info for info in same if info],
+                    [match[1] for match in matches if match],
+                )
 
     def test_special_values(self):
         """Values appear literally and below an underlined title."""
