@@ -1,24 +1,28 @@
-"""Build the PDFs of a release with Pandoc and XeLaTeX and check their text."""
+"""Build the PDFs of a release with Pandoc and XeLaTeX and check their text.
+
+The copies of the recipes for this test have a marker paragraph directly before and
+after the title. The text between them is exactly the title with the values below it,
+regardless of the position on the page, the title and the text of the recipe.
+"""
 
 import os
 import re
-import shutil
 import subprocess
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
 from check_recipes import ROOT, find_recipes, parse
+from markdown_it import MarkdownIt
 from prepare_recipe import INFO, is_zero, plain
 from test_check_recipes import release_script
 
-END = "Schluss des Rezepts mit Sonderzeichen"
-
 # Values with quotes, comments, line breaks and LaTeX or Markdown syntax.
-SPECIAL = rf"""---
-title: 'Test & \textbf{{Name}} $x$'
-version: '1.0--b # \textbf{{x}} {{}} $%&_~^ \undefined' # comment
-servings: '2 # *große* \textbf{{Teller}}' # comment
+SPECIAL = r"""---
+title: 'Test & \textbf{Name} $x$'
+version: '1.0--b # \textbf{x} {} $%&_~^ \undefined' # comment
+servings: '2 # *große* \textbf{Teller}' # comment
 prep_time: |
   15
   Minuten
@@ -32,7 +36,7 @@ Setext
 
 ## Zutaten
 
-{END}
+Text
 """
 
 # Recipes with only a total time and without any times.
@@ -54,32 +58,113 @@ Text
 """
 NO_TIMES = TOTAL.replace("0,5 Stunden", "0:00").replace("Nur Gesamtzeit", "Ohne Zeiten")
 
-SPECIAL_INFO = (
-    r"Portionen: 2 # *große* \textbf{Teller} · Vorbereitung: 15 Minuten Zutaten"
+# Recipes with the same title. The first one has no values, but text that looks like
+# them, an introduction before the title and several pages.
+SAME_TITLE = """---
+title: "Gleicher Name"
+version: ""
+servings: ""
+prep_time: ""
+cook_time: "0 Stunden und 0 Minuten"
+total_time: ""
+lang: "de"
+---
+
+Einleitung
+
+# Gleicher Name
+
+Gleicher Name Portionen: 3
+
+## Zutaten
+
+\\newpage
+
+Gleicher Name
+
+Portionen: 3 Zutaten
+"""
+SAME_TITLE_VALUES = SAME_TITLE.replace('servings: ""', "servings: 4").replace(
+    'version: ""', f'version: "1.0{"-lange-Version" * 8}"'
 )
+
+SPECIAL_INFO = r"Portionen: 2 # *große* \textbf{Teller} · Vorbereitung: 15 Minuten"
 VERSION = r"1.0--b # \textbf{x} {} $%&_~^ \undefined"
 
+BOTTOM = 45  # points at the bottom of a page that contain only the footer
 
-def pdf_pages(path):
-    """Return the text of each page of a PDF with single spaces."""
+
+def normalize(text):
+    """Replace characters such as "²" or an italic "𝑎", as PDFs may differ in them."""
+    return unicodedata.normalize("NFKC", text)
+
+
+def mark(text, number):
+    """Add marker paragraphs before and after the title of a recipe."""
+    front, body = re.match(r"(---\n.*?\n---\n)(.*)", text, re.DOTALL).groups()
+    tokens = MarkdownIt("commonmark").parse(body)
+    start, end = next(token.map for token in tokens if token.tag == "h1")
+    lines = body.split("\n")
+    lines[end:end] = ["", f"TITELENDE{number}X", ""]
+    lines[start:start] = ["", f"TITELANFANG{number}X", ""]
+    return front + "\n".join(lines)
+
+
+def pdf_pages(path, footer=False):
+    """Return the text of each page of a PDF, either without or only its footer."""
+    info = subprocess.run(
+        ["pdfinfo", str(path)], check=True, capture_output=True, text=True
+    )
+    width, height = re.search(r"Page size: +([\d.]+) x ([\d.]+)", info.stdout).groups()
+    split = int(float(height)) - BOTTOM
+    # The raw order keeps a wrapped version together and the page number behind it.
+    area = ["-raw", "-y", split, "-H", BOTTOM] if footer else ["-layout", "-H", split]
     result = subprocess.run(
-        ["pdftotext", "-layout", str(path), "-"],
+        ["pdftotext", *map(str, area), "-W", str(int(float(width))), str(path), "-"],
         check=True,
         capture_output=True,
         text=True,
     )
-    return [" ".join(page.split()) for page in result.stdout.split("\f")]
+    return [
+        "\n".join(" ".join(line.split()) for line in page.split("\n") if line.strip())
+        for page in normalize(result.stdout).split("\f")[:-1]
+    ]
+
+
+def visible(blocks):
+    """Return the text that Pandoc shows for each of the Markdown blocks."""
+    result = subprocess.run(
+        ["pandoc", "--from=markdown", "--to=plain", "--wrap=none"],
+        input="\n\n".join(blocks),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return [line for line in normalize(result.stdout).split("\n") if line.strip()]
 
 
 def words(text):
-    """Return a pattern for a heading, whose quotes and line breaks differ in PDFs."""
+    """Return a pattern for Markdown text, whose punctuation may differ in PDFs."""
     return r"[\W_]*".join(re.sub(r"[\W_]", "", text))
 
 
 def literal(text):
-    """Return a pattern for this text with line breaks and quotes as in PDFs."""
-    chars = [re.escape(char) for char in text.replace(" ", "")]
-    return "(?:- | )?".join(chars).replace('"', '["”]')
+    """Return a pattern for exactly this text, which may be wrapped anywhere."""
+    parts = [
+        r"(?:-?\n)?".join(re.escape(char) for char in word)
+        for word in normalize(text).split()
+    ]
+    return r"\s".join(parts).replace('"', '["”]')
+
+
+def footer_pattern(version, page):
+    """Return a pattern for the footer of a single PDF."""
+    return rf"{literal(f'Rezeptversion {version}')}\s{page}"
+
+
+def title_pattern(title, info):
+    """Return a pattern for the title of a recipe with the values below it."""
+    return rf"[\W_]*{words(title)}[\W_]*{literal(info)}\s*"
 
 
 def info_line(meta):
@@ -92,11 +177,6 @@ def info_line(meta):
     )
 
 
-def after_title(title):
-    """Return a pattern for a title that is directly followed by values."""
-    return re.compile(rf"[\W_]*{words(title)}[\W_]*((?:{'|'.join(INFO.values())}):.*)")
-
-
 def unused(name, taken):
     """Return the name, extended until it is not taken."""
     while name in taken:
@@ -104,32 +184,79 @@ def unused(name, taken):
     return name
 
 
+class PatternTest(unittest.TestCase):
+    """The patterns accept line breaks, but no other values."""
+
+    def test_footer(self):
+        """The version is complete and separate from the page number."""
+        for version, text in (
+            ("1.0", "Rezeptversion 1.0 1"),
+            ("1.0", "Rezeptversion 1.0\n1"),
+            ("1.0-beta", "Rezeptversion 1.0-\nbeta 1"),
+        ):
+            self.assertRegex(text, rf"\A{footer_pattern(version, 1)}\Z")
+        for version, text in (
+            ("1.0", "Rezeptversion 1.01 1"),
+            ("1.0", "Rezeptversion 1.01"),
+            ("1.0", "Rezeptversion 1.0 11"),
+            ("1.0", "Rezeptversion 1.0 1 1"),
+            ("1.01", "Rezeptversion 1.0 1"),
+            ("1.0 1", "Rezeptversion 1.01 1"),
+        ):
+            self.assertNotRegex(text, rf"\A{footer_pattern(version, 1)}\Z")
+
+    def test_title(self):
+        """Exactly the expected values follow the title, or none at all."""
+        for info, text in (
+            ("", "(Schnelle) Suppe"),
+            ("Portionen: 2", "(Schnelle)\nSuppe\nPortionen: 2"),
+            ("Gesamt: 0,5 Stunden", "(Schnelle) Suppe\nGesamt: 0,5 Stun-\nden"),
+        ):
+            pattern = title_pattern("(Schnelle) Suppe", info)
+            self.assertRegex(text, rf"\A{pattern}\Z")
+        for info, text in (
+            ("", "Suppe\nPortionen: 2"),
+            ("Portionen: 2", "Suppe"),
+            ("Portionen: 2", "Suppe\nPortionen: 2,5"),
+            ("Portionen: 2", "Suppe\nPortionen: 2 Teller"),
+            ("Portionen: 2", "Suppe\nPortionen: 2 · Kochzeit: 0 Minuten"),
+            ("Gesamt: 0,5 Stunden", "Suppe\nGesamt: 05 Stunden"),
+        ):
+            self.assertNotRegex(text, rf"\A{title_pattern('Suppe', info)}\Z")
+
+
 class ReleaseTest(unittest.TestCase):
     """The release contains all recipes and shows their frontmatter values."""
 
     @classmethod
     def setUpClass(cls):
-        """Build all recipes and one with special values in a temporary directory."""
+        """Build all recipes and some with special values in a temporary directory."""
         with tempfile.TemporaryDirectory() as directory:
             cls.build(Path(directory).resolve())
 
     @classmethod
     def build(cls, root):
         """Run the release script in a directory and read the PDFs."""
-        recipes = find_recipes(ROOT)
-        for name, path in recipes.items():
-            (root / name).parent.mkdir(exist_ok=True)
-            shutil.copy(path, root / name)
-        stems = {path.stem for path in recipes.values()}
-        category = root / unused("99_Test", {path.name for path in root.iterdir()})
-        category.mkdir()
+        texts = {
+            name: path.read_text(encoding="utf-8")
+            for name, path in find_recipes(ROOT).items()
+        }
+        stems = {Path(name).stem for name in texts}
+        category = unused("99_Test", {Path(name).parts[0] for name in texts})
         cls.special = unused("special", stems)
-        for name, text in (
+        for stem, text in (
             (cls.special, SPECIAL),
-            (unused("total", stems), TOTAL),
-            (unused("without_times", stems), NO_TIMES),
+            ("total", TOTAL),
+            ("without_times", NO_TIMES),
+            ("same_title", SAME_TITLE),
+            # Pandoc shows only the text of this link.
+            ("[Suppe](notizen)", SAME_TITLE_VALUES),
         ):
-            (category / f"{name}.md").write_text(text, encoding="utf-8")
+            texts[f"{category}/{unused(stem, stems)}.md"] = text
+        for number, (name, text) in enumerate(texts.items()):
+            (root / name).parent.mkdir(exist_ok=True)
+            (root / name).write_text(mark(text, number), encoding="utf-8")
+        cls.numbers = {Path(name).stem: number for number, name in enumerate(texts)}
         cls.recipes = {path.stem: parse(path) for path in find_recipes(root).values()}
 
         combined = unused("KochenMitKI_test", cls.recipes)
@@ -143,73 +270,76 @@ class ReleaseTest(unittest.TestCase):
                 "GITHUB_REF_NAME": combined.removeprefix("KochenMitKI_"),
             },
         )
-        pages = {path.stem: pdf_pages(path) for path in (root / "dist").iterdir()}
-        cls.order = [
-            Path(name).stem
-            for name in (root / "recipe_list.txt").read_text("utf-8").split("\0")[:-1]
-        ]
-        cls.pages = pages.pop(combined)
-        cls.combined = " ".join(cls.pages)
-        cls.texts = {stem: " ".join(text) for stem, text in pages.items()}
+        paths = {path.stem: path for path in (root / "dist").iterdir()}
+        cls.combined = "\n".join(pdf_pages(paths.pop(combined)))
+        cls.texts = {stem: "\n".join(pdf_pages(path)) for stem, path in paths.items()}
+        cls.footers = {stem: pdf_pages(path, True) for stem, path in paths.items()}
+        files = (root / "recipe_list.txt").read_text(encoding="utf-8").split("\0")
+        cls.order = [Path(name).stem for name in files[:-1]]
+
+    def title(self, text, stem):
+        """Return the title of a recipe and the values below it."""
+        number = self.numbers[stem]
+        found = re.findall(
+            f"TITELANFANG{number}X(.*?)TITELENDE{number}X", text, re.DOTALL
+        )
+        self.assertEqual(len(found), 1, f"{stem} must appear once")
+        return found[0].strip()
 
     def test_files(self):
         """There is one PDF per recipe."""
         self.assertCountEqual(self.texts, self.recipes)
+        self.assertCountEqual(self.order, self.recipes)
 
-    def check_info(self, expected, found):
-        """Compare the values of recipes with the text that follows their titles."""
-        self.assertEqual(len(expected), len(found), f"{expected} not found in {found}")
-        for info, text in zip(expected, found):
-            # Neither a longer number nor another value may follow.
-            match = re.match(rf"{literal(info)}(?!\w|[.,]\w| ·)", text)
-            self.assertTrue(match, f"{info!r} not found in {text[:200]!r}")
+    def test_values(self):
+        """Both PDFs show exactly the nonempty and nonzero values below the title."""
+        titles = visible(f"# {plain(self.recipes[stem][1][0])}" for stem in self.order)
+        for stem, title in zip(self.order, titles, strict=True):
+            info = info_line(self.recipes[stem][0])
+            for text in (self.texts[stem], self.combined):
+                with self.subTest(stem, combined=text is self.combined):
+                    found = self.title(text, stem)
+                    # The pattern itself would be an unreadable message.
+                    match = re.fullmatch(title_pattern(title, info), found)
+                    self.assertTrue(match, f"{title!r}, {info!r} expected: {found!r}")
 
-    def test_recipes(self):
-        """Both PDFs show exactly the nonempty and nonzero values of every recipe."""
-        for stem, (meta, titles, _) in self.recipes.items():
-            pattern = after_title(titles[0])
-            with self.subTest(stem):
-                info = info_line(meta)
-                found = pattern.findall(self.texts[stem])
-                self.check_info([info] if info else [], found)
-                version = plain(meta["version"]) or "unknown"
-                self.assertRegex(
-                    self.texts[stem], literal(f"Rezeptversion {version} 1")
-                )
-                self.assertRegex(
-                    self.combined, rf"{words(stem)}[\W_]*{literal(f'(v{version})')}"
-                )
-            with self.subTest(stem, combined=True):
-                # Recipes start on a new page and keep their order.
-                matches = [pattern.match(page) for page in self.pages]
-                same = [
-                    info_line(self.recipes[other][0])
-                    for other in self.order
-                    if words(self.recipes[other][1][0]) == words(titles[0])
-                ]
-                self.check_info(
-                    [info for info in same if info],
-                    [match[1] for match in matches if match],
-                )
+    def test_footers(self):
+        """Every page of a single PDF shows the version and the page number."""
+        for stem, footers in self.footers.items():
+            version = plain(self.recipes[stem][0]["version"]) or "unknown"
+            for page, footer in enumerate(footers, 1):
+                with self.subTest(stem, page=page):
+                    match = re.fullmatch(footer_pattern(version, page), footer)
+                    self.assertTrue(match, f"{version!r} expected: {footer!r}")
+
+    def test_overview(self):
+        """The collection lists all recipes with the visible text of their file name."""
+        # Pandoc reads the file names as Markdown.
+        entries = visible(f"- {stem} (v)" for stem in self.order)
+        text = self.combined.partition("Included recipe versions:")[2]
+        for stem, entry in zip(self.order, entries, strict=True):
+            version = plain(self.recipes[stem][0]["version"]) or "unknown"
+            name = entry.rpartition("(v)")[0]
+            pattern = rf"[\W_]*{words(name)}[\W_]*{literal(f'(v{version})')}"
+            match = re.match(pattern, text)
+            self.assertTrue(match, f"{name!r}, {version!r} expected: {text[:200]!r}")
+            text = text[match.end() :]
 
     def test_special_values(self):
         """Values appear literally and below an underlined title."""
-        single = self.texts[self.special]
-        self.assertIn(r"Test & \textbf{Name} $x$", single)
-        self.assertIn(f"Setext {SPECIAL_INFO}", single)
-        self.assertIn(f"Rezeptversion {VERSION} 1", single)
-        self.assertIn(f"Setext {SPECIAL_INFO}", self.combined)
+        self.assertIn(r"Test & \textbf{Name} $x$", self.texts[self.special])
+        self.assertEqual(self.footers[self.special], [f"Rezeptversion {VERSION} 1"])
         self.assertIn(f"{self.special} (v{VERSION})", self.combined)
+        for text in (self.texts[self.special], self.combined):
+            self.assertEqual(self.title(text, self.special), f"Setext\n{SPECIAL_INFO}")
 
     def test_omitted_times(self):
         """Neither PDF of the recipe with special values shows empty or zero times."""
         for text in (self.texts[self.special], self.combined):
-            self.assertEqual(text.count(END), 1)
-            _, title, text = text.partition(END)[0].rpartition("Setext Portionen:")
-            self.assertTrue(title)
-            self.assertNotRegex(text, r"\b0 Minuten")
-            self.assertNotIn("Kochzeit", text)
-            self.assertNotIn("Gesamt", text)
+            title = self.title(text, self.special)
+            self.assertNotRegex(title, r"\b0 Minuten")
+            self.assertNotIn("Kochzeit", title)
+            self.assertNotIn("Gesamt", title)
 
 
 if __name__ == "__main__":
