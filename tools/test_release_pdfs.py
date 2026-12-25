@@ -103,6 +103,15 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn(f"Setext {INFO}", self.combined)
         self.assertIn(f"special (v{VERSION})", self.combined)
 
+    def test_omitted_times(self):
+        """Neither PDF of the recipe with special values shows empty or zero times."""
+        _, title, combined = self.combined.partition("Setext Portionen:")
+        self.assertTrue(title)
+        for text in (self.texts["special"], combined):
+            self.assertNotRegex(text, r"\b0 Minuten")
+            self.assertNotIn("Kochzeit", text)
+            self.assertNotIn("Gesamt", text)
+
 
 if __name__ == "__main__":
     unittest.main()
