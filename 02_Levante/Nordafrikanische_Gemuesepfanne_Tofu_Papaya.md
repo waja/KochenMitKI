@@ -2,7 +2,7 @@
 title: "Nordafrikanische Gemüsepfanne mit knusprigem Tofu & Papaya-Salsa"
 version: "1.1"
 status: "überarbeitete Version"
-last_modified: "2026-09-09"
+last_modified: "2026-12-25"
 lang: "de"
 draft: false
 
@@ -73,6 +73,7 @@ description: "Würzige Gemüsepfanne mit besonders knusprigem Räuchertofu, Cous
 | 50–100 g  | Babyspinat                  |
 | 180–200 g | Tofu, möglichst Räuchertofu |
 | 1–2 EL    | Olivenöl                    |
+| ca. 2 EL  | Öl zum Anbraten des Tofus   |
 
 ### Gewürze
 
