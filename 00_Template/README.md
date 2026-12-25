@@ -17,7 +17,9 @@ The template is the schema: `make check-recipes` compares every recipe with it.
   in `notes`.
 - Cheese often contains animal rennet, so a recipe with such cheese is `vegetarian: false`. State
   this and the alternative with microbial rennet in `notes` and under `Tipps & Tricks`, because the
-  PDFs do not show the frontmatter.
+  PDFs do not show `notes`.
+- The PDFs show `servings`, `prep_time`, `cook_time` and `total_time` below the title. Empty values
+  and times of zero are left out.
 - `last_modified` is the date of the last change to the ingredients, quantities, times or steps.
   Changes to the structure or added hints do not count.
 - `version` lives only here, not in the filename or the body.
