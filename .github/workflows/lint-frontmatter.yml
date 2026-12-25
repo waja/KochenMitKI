@@ -10,6 +10,7 @@ on:
       - "bin/make_index.py"
       - "tools/yamllint-recipes.sh"
       - "tools/check_recipes.py"
+      - "tools/prepare_recipe.py"
       - "tools/test_check_recipes.py"
       - "tools/tasks.mk"
   pull_request:
@@ -21,6 +22,7 @@ on:
       - "bin/make_index.py"
       - "tools/yamllint-recipes.sh"
       - "tools/check_recipes.py"
+      - "tools/prepare_recipe.py"
       - "tools/test_check_recipes.py"
       - "tools/tasks.mk"
   workflow_call:

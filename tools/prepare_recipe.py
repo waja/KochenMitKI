@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Prepare a recipe for the release PDFs and print it.
+
+Usage: prepare_recipe.py single|combined|footer|version FILE
+
+single    Markdown for the PDF of the recipe, with its title as metadata
+combined  Markdown for the collection, without metadata
+footer    LaTeX macro with the recipe version
+version   recipe version as Markdown text
+
+Frontmatter values are plain text, so Markdown and LaTeX syntax in them is escaped.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+import yaml
+from check_recipes import read_recipe
+from markdown_it import MarkdownIt
+
+INFO = {
+    "servings": "Portionen",
+    "prep_time": "Vorbereitung",
+    "cook_time": "Kochzeit",
+    "total_time": "Gesamt",
+}
+
+# The second line contains characters that TeX fonts would combine or replace.
+LATEX = {char: f"\\{char}" for char in "{}#$%&_"} | {
+    **{char: f"{char}{{}}" for char in "-,<>!?"},
+    "\\": r"\textbackslash{}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+    "'": r"\textquotesingle{}",
+    '"': r"\textquotedbl{}",
+    "`": r"\textasciigrave{}",
+}
+
+
+def plain(value):
+    """Return a frontmatter value as a single line of text."""
+    return "" if value is None else " ".join(str(value).split())
+
+
+def escape_markdown(text):
+    """Escape all ASCII punctuation, but dots only where they form an ellipsis."""
+    return re.sub(r"[!-\-/:-@\[-`{-~]|\.(?=\.)", r"\\\g<0>", text)
+
+
+def escape_latex(text):
+    """Escape LaTeX syntax."""
+    return text.translate(str.maketrans(LATEX))
+
+
+def add_info(meta, body):
+    """Add servings and times below the title, without empty values and zero times."""
+    values = {label: plain(meta.get(key)) for key, label in INFO.items()}
+    info = " · ".join(
+        f"**{label}:** {escape_markdown(value)}"
+        for label, value in values.items()
+        if value and not re.match(r"0( |$)", value)
+    )
+    for token in MarkdownIt("commonmark").parse(body):
+        if info and token.type == "heading_open" and token.tag == "h1":
+            lines = body.split("\n")
+            lines[token.map[1] : token.map[1]] = ["", info, ""]
+            return "\n".join(lines)
+    return body
+
+
+def prepare(part, path):
+    """Return the requested part of a recipe."""
+    meta, body = read_recipe(path)
+    version = plain(meta.get("version")) or "unknown"
+    if part == "version":
+        return escape_markdown(version)
+    if part == "footer":
+        return f"\\newcommand{{\\recipeversion}}{{{escape_latex(version)}}}"
+    if part == "combined":
+        return add_info(meta, body)
+    if part == "single":
+        # Pandoc reads metadata as Markdown.
+        shown = {
+            key: escape_markdown(plain(meta[key]))
+            for key in ("title", "lang")
+            if key in meta
+        }
+        return f"---\n{yaml.safe_dump(shown)}---\n{add_info(meta, body)}"
+    raise ValueError(f"unknown part '{part}'")
+
+
+if __name__ == "__main__":
+    print(prepare(sys.argv[1], Path(sys.argv[2])))

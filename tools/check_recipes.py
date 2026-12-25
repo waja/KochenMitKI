@@ -30,8 +30,8 @@ EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
 
-def parse(path):
-    """Return frontmatter, level-1 headings and (level-2 heading, has content) pairs."""
+def read_recipe(path):
+    """Return frontmatter and body."""
     match = re.match(
         r"---\n(.*?)\n---\n(.*)", path.read_text(encoding="utf-8"), re.DOTALL
     )
@@ -42,7 +42,13 @@ def parse(path):
     if not isinstance(meta, dict):
         raise TypeError("frontmatter is not a list of 'key: value' pairs")
 
-    return meta, *parse_body(match[2])
+    return meta, match[2]
+
+
+def parse(path):
+    """Return frontmatter, level-1 headings and (level-2 heading, has content) pairs."""
+    meta, body = read_recipe(path)
+    return meta, *parse_body(body)
 
 
 def parse_body(body):

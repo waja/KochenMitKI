@@ -1,6 +1,15 @@
 name: Create a release with changelog and PDFs
 
 on:
+  # Only tests the PDFs, see test_pdfs
+  pull_request:
+    paths:
+      - "[0-9]*_*/**"
+      - ".github/workflows/release.yml"
+      - "tools/check_recipes.py"
+      - "tools/prepare_recipe.py"
+      - "tools/test_check_recipes.py"
+      - "tools/test_release_pdfs.py"
   push:
     tags:
       - "*"
@@ -13,7 +22,37 @@ permissions:
 
 jobs:
   lint-frontmatter:
+    if: github.ref_type == 'tag'
     uses: ./.github/workflows/lint-frontmatter.yml
+  test_pdfs:
+    name: "📄 Test PDFs"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - &install
+        name: Install Pandoc, LaTeX and Python modules
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pandoc \
+            python3-markdown-it \
+            python3-yaml \
+            texlive-latex-base \
+            texlive-fonts-recommended \
+            texlive-latex-extra \
+            texlive-xetex
+
+      - name: Install pdftotext
+        run: sudo apt-get install -y poppler-utils
+
+      - name: Build and check the PDFs
+        run: python3 tools/test_release_pdfs.py
+
   publish_release:
     name: "📢 Publish Release"
     if: github.ref_type == 'tag'
@@ -23,19 +62,8 @@ jobs:
       contents: write
       pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Install Pandoc and LaTeX
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            pandoc \
-            texlive-latex-base \
-            texlive-fonts-recommended \
-            texlive-latex-extra \
-            texlive-xetex
+      - *checkout
+      - *install
 
       - name: Collect recipes and build PDFs
         run: |
@@ -82,37 +110,12 @@ jobs:
           \pagestyle{plain}
           EOF
 
-          # Pandoc does not print the frontmatter, so add servings and times
-          # below the title. Leave out empty values and times of zero.
-          cat > recipe_info.awk <<'EOF'
-          function add(label, value) {
-            gsub(/^"|"$/, "", value)
-            if (value != "" && value !~ /^0( |$)/)
-              info = info (info ? " · " : "") "**" label ":** " value
-          }
-          NR == 1 && $0 == "---" { in_fm = 1 }
-          in_fm {
-            value = $0
-            sub(/^[^:]*: */, "", value)
-            sub(/ +#.*/, "", value)
-          }
-          in_fm && /^servings:/ { add("Portionen", value) }
-          in_fm && /^prep_time:/ { add("Vorbereitung", value) }
-          in_fm && /^cook_time:/ { add("Kochzeit", value) }
-          in_fm && /^total_time:/ { add("Gesamt", value) }
-          { print }
-          NR > 1 && $0 == "---" { in_fm = 0 }
-          !in_fm && !done && /^# / { print "\n" info; done = 1 }
-          EOF
-
           # Build one PDF per recipe
           while IFS= read -r -d '' file; do
             base=${file##*/}
             base=${base%.md}
-            ver=$(awk -F': *' '/^version:/ {sub(/ +#.*/,"",$2); gsub(/"/,"",$2); print $2; exit}' "$file")
-            ver=${ver:-unknown}
-            printf '\\newcommand{\\recipeversion}{%s}\n' "$ver" > pdf_version.tex
-            awk -f recipe_info.awk "$file" > recipe.md
+            python3 tools/prepare_recipe.py footer "$file" > pdf_version.tex
+            python3 tools/prepare_recipe.py single "$file" > recipe.md
             pandoc recipe.md \
               -o "dist/${base}.pdf" \
               --pdf-engine=xelatex \
@@ -138,8 +141,7 @@ jobs:
             while IFS= read -r -d '' file; do
               base=${file##*/}
               base=${base%.md}
-              ver=$(awk -F': *' '/^version:/ {sub(/ +#.*/,"",$2); gsub(/"/,"",$2); print $2; exit}' "$file")
-              ver=${ver:-unknown}
+              ver=$(python3 tools/prepare_recipe.py version "$file")
               echo "- ${base} (v${ver})"
             done < recipe_list.txt
             echo ""
@@ -151,10 +153,7 @@ jobs:
               echo ""
               printf '%s\n' '\newpage'
               echo ""
-              awk -f recipe_info.awk "$file" \
-                | awk 'NR==1 && $0=="---" { in_fm=1; next }
-                       in_fm && $0=="---" { in_fm=0; next }
-                       !in_fm'
+              python3 tools/prepare_recipe.py combined "$file"
               echo ""
             } >> combined.md
           done < recipe_list.txt

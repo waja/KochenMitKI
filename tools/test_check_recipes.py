@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import yaml
 from check_recipes import ROOT, find_duplicates, find_recipes, parse_body
+from prepare_recipe import escape_latex, escape_markdown, prepare
 
 sys.path.insert(0, str(ROOT / "bin"))
 make_index = importlib.import_module("make_index")
@@ -166,6 +167,7 @@ class FindRecipesTest(unittest.TestCase):
 
     def release(self):
         """Run the release script on the test files."""
+        (self.root / "tools").symlink_to(ROOT / "tools")
         # A stand-in for pandoc that copies its input to the output file.
         pandoc = self.root / "bin/pandoc"
         pandoc.parent.mkdir()
@@ -225,22 +227,37 @@ class FindRecipesTest(unittest.TestCase):
             self.assertIn(f"Text of {name!r}", combined)
 
     def test_servings_and_times(self):
-        """The PDFs show them without comments and without empty or zero values."""
+        """The PDFs show the YAML values, but no empty values and zero times."""
         self.create("01_A/a.md")
-        (self.root / "01_A/a.md").write_text(
-            '---\nversion: "1.0" # comment\nservings: "2–3" # comment\n'
-            'prep_time: "15 Minuten"\ncook_time: "0 Minuten"\n'
-            'total_time: "" # comment\n---\n\n# A\n\n## B\n',
-            encoding="utf-8",
-        )
+        for title in ("# A", "A\n==="):
+            (self.root / "01_A/a.md").write_text(
+                "---\nversion: '1.0 # b' # comment\nservings: '2 # b' # comment\n"
+                "prep_time: |\n  15\n  Minuten\ncook_time: '0 Minuten'\n"
+                f"total_time: '' # comment\n---\n\n{title}\n\n## B\n",
+                encoding="utf-8",
+            )
+            expected = (
+                f"{title}\n\n**Portionen:** 2 \\# b · **Vorbereitung:** 15 Minuten\n"
+            )
+            for part in ("single", "combined"):
+                self.assertIn(expected, prepare(part, self.root / "01_A/a.md"))
         self.release()
-        expected = "# A\n\n**Portionen:** 2–3 · **Vorbereitung:** 15 Minuten\n\n## B\n"
-        for name in ("dist/a.pdf", "combined.md"):
-            text = (self.root / name).read_text(encoding="utf-8")
+        combined = (self.root / "combined.md").read_text(encoding="utf-8")
+        self.assertIn("- a (v1.0 \\# b)\n", combined)
+        for text in (combined, (self.root / "dist/a.pdf").read_text(encoding="utf-8")):
             self.assertIn(expected, text)
-        self.assertIn("- a (v1.0)\n", text)
         version = (self.root / "pdf_version.tex").read_text(encoding="utf-8")
-        self.assertEqual(version, "\\newcommand{\\recipeversion}{1.0}\n")
+        self.assertEqual(version, "\\newcommand{\\recipeversion}{1.0 \\# b}\n")
+
+    def test_escaping(self):
+        """Frontmatter values cannot contain Markdown or LaTeX syntax."""
+        text = r"\input{x}#$%&_~^"
+        self.assertEqual(
+            escape_latex(text),
+            r"\textbackslash{}input\{x\}\#\$\%\&\_"
+            r"\textasciitilde{}\textasciicircum{}",
+        )
+        self.assertEqual(escape_markdown(text), r"\\input\{x\}\#\$\%\&\_\~\^")
 
     def test_index_links(self):
         """Special characters in link targets are URL-encoded, slashes are not."""
