@@ -60,6 +60,11 @@ lang: "de"
 Text
 """
 NO_TIMES = TOTAL.replace("0,5 Stunden", "0:00").replace("Nur Gesamtzeit", "Ohne Zeiten")
+ALL_TIMES = (
+    TOTAL.replace("Nur Gesamtzeit", "Mit Zeiten")
+    .replace('prep_time: ""', 'prep_time: "10 Minuten"')
+    .replace("00 Minuten", "20 Minuten")
+)
 
 # Recipes with the same title. The first one has no values, but text that looks like
 # them, an introduction before the title and several pages.
@@ -152,6 +157,11 @@ PIXEL = base64.b64decode(
 )
 
 BOTTOM = 45  # points at the bottom of a page that contain only the footer
+
+# Attributes of an image that would be LaTeX code, except for the width.
+ATTRIBUTES = (
+    r'{width=1cm page="1]{x}FREMD" trim="1]{x}FREMD" latex-placement="h]FREMD"}'
+)
 
 
 def normalize(text):
@@ -320,8 +330,10 @@ class ReleaseTest(unittest.TestCase):
         stems = {Path(name).stem for name in texts}
         category = unused("99_Test", {Path(name).parts[0] for name in texts})
         cls.special = unused("special", stems)
+        cls.all_times = unused("all_times", stems)
         for stem, text in (
             (cls.special, SPECIAL),
+            (cls.all_times, ALL_TIMES),
             ("total", TOTAL),
             ("without_times", NO_TIMES),
             ("same_title", SAME_TITLE),
@@ -430,6 +442,13 @@ class ReleaseTest(unittest.TestCase):
         for text in (self.texts[self.special], self.combined):
             self.assertEqual(self.title(text, self.special), f"Setext\n{SPECIAL_INFO}")
 
+    def test_all_times(self):
+        """All values appear, regardless of the fields that the tools know."""
+        info = "Portionen: 2 · Vorbereitung: 10 Minuten · Kochzeit: 20 Minuten"
+        for text in (self.texts[self.all_times], self.combined):
+            title = " ".join(self.title(text, self.all_times).split())
+            self.assertEqual(title, f"Mit Zeiten {info} · Gesamt: 0,5 Stunden")
+
     def test_omitted_times(self):
         """Neither PDF of the recipe with special values shows empty or zero times."""
         for text in (self.texts[self.special], self.combined):
@@ -520,16 +539,23 @@ class UntrustedRecipeTest(unittest.TestCase):
                 server.target = Path(file.name).as_uri()
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 url = f"http://127.0.0.1:{server.server_port}"
-                for name, expected in (("image", 2), ("redirect", 0)):
-                    with self.subTest(name):
-                        text = f"\nText ![Bild]({url}/{name}.png) Text\n"
-                        process, _, images = self.build(TOTAL.replace("\nText\n", text))
+                for name, attributes, expected in (
+                    ("image", "", 2),
+                    ("image", ATTRIBUTES, 2),
+                    ("redirect", "", 0),
+                ):
+                    with self.subTest(name, attributes=attributes):
+                        # Without other text in the paragraph, the image is a figure.
+                        text = f"\n![Bild]({url}/{name}.png){attributes}\n"
+                        text = TOTAL.replace("\nText\n", text)
+                        process, texts, images = self.build(text)
                         # A redirect to a file is a broken image and may stop the build.
                         self.assertIn(f"/{name}.png", server.paths)
                         self.assertEqual(sum(images), expected, process.stderr)
                         if expected:
                             self.assertEqual(process.returncode, 0, process.stderr)
                             self.assertEqual(len(images), 2)
+                            self.assertNotIn("FREMD", "".join(texts))
                 server.shutdown()
 
     def test_local_images(self):

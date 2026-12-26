@@ -8,6 +8,16 @@ local function check_image(image)
   if not source:match("^https?://") and not source:match("^data:") then
     error("local images are not supported: " .. image.src)
   end
+  -- Pandoc writes other attributes, such as "page" and "trim", into the LaTeX code as is.
+  local attributes = image.attributes
+  image.attributes = { width = attributes.width, height = attributes.height }
+  return image
+end
+
+-- Newer versions of Pandoc do the same with "latex-placement".
+local function clean_figure(figure)
+  figure.attributes = {}
+  return figure
 end
 
 -- LaTeX in Markdown is disabled, so this is the way to start a new page.
@@ -17,4 +27,4 @@ local function start_page(div)
   end
 end
 
-return { { Image = check_image, Div = start_page } }
+return { { Image = check_image, Figure = clean_figure, Div = start_page } }
