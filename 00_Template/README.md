@@ -26,11 +26,14 @@ The template is the schema: `make check-recipes` compares every recipe with it.
 
 ## Images and other files
 
-Recipes must not embed images or other files from the repository, in Markdown, HTML or LaTeX.
-Paths that work on GitHub do not work in the PDFs. `make check-recipes` rejects local images and
-the common LaTeX commands for files, such as `\includegraphics` and `\input`, even in code. It
-cannot detect every way to load a file in LaTeX. Images from the web and other LaTeX commands are
-allowed.
+Recipes must not embed images or other files from the repository, in Markdown, HTML or LaTeX. Paths
+that work on GitHub do not work in the PDFs. `make check-recipes` rejects local images and the
+common LaTeX commands that can load files, such as `\includegraphics`, `\input`, `\openin` and
+`\csname`, even in code. Images from the web and other LaTeX commands are allowed.
+
+The LaTeX check is a list of known commands. It prevents mistakes, but LaTeX has more ways to load
+a file, so it does not make recipes from untrusted sources safe. Review their LaTeX before building
+PDFs.
 
 ## Sections
 

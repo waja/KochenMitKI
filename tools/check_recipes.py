@@ -29,9 +29,12 @@ EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 # As in CommonMark, an unclosed comment runs to the end of the file.
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
-# Such as \input, \includegraphics, \lstinputlisting and \InputIfFileExists.
+# Such as \input, \includegraphics, \lstinputlisting and \InputIfFileExists. \csname can
+# build any of these names. TeX has more ways to hide a command, so this list prevents
+# mistakes, but it is no protection against malicious recipes.
 LATEX_FILE = re.compile(
-    r"\\(?:[a-z@]*(?:include|input)[a-z@]*|XeTeX(?:pic|pdf)file)(?![a-z@])",
+    r"\\(?:[a-z@]*(?:include|input)[a-z@]*|XeTeX(?:pic|pdf)file"
+    r"|openin|csname|special)(?![a-z@])",  # codespell:ignore openin
     re.IGNORECASE,
 )
 
@@ -163,7 +166,7 @@ def find_images(body):
 
 
 def check_local_files(body):
-    """Reject local images and common LaTeX commands that load files.
+    """Reject local images and common LaTeX commands that can load files.
 
     Pandoc looks for the files in the root of the repository instead of the directory
     of the recipe, so a path that works on GitHub does not work in the PDFs.
@@ -175,7 +178,7 @@ def check_local_files(body):
     ]
     # Pandoc and CommonMark differ in what is code, so this applies to code as well.
     errors += [
-        f"LaTeX commands that load files are not supported: {command}"
+        f"LaTeX commands that can load files are not supported: {command}"
         for command in LATEX_FILE.findall(body)
     ]
     return errors

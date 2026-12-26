@@ -191,6 +191,10 @@ class CheckLocalFilesTest(unittest.TestCase):
             r"\lstinputlisting{a.txt}",
             r"\InputIfFileExists{a.tex}{}{}",
             r'\XeTeXpicfile "a.png"',
+            r"\csname input\endcsname{a.tex}",
+            r"\openin1=a.tex \read1 to\x \x",  # codespell:ignore openin
+            r"\newread\f \openin\f=a.tex",  # codespell:ignore openin
+            r"\special{pdf:image (a.png)}",
             r"Text \input{a.tex} Text",
             r"$\input{a.tex}$",
             r"`\input{a.tex}`{=latex}",
@@ -242,7 +246,7 @@ class CheckLocalFilesTest(unittest.TestCase):
             [
                 *before,
                 "local images are not supported: a.png",
-                r"LaTeX commands that load files are not supported: \input",
+                r"LaTeX commands that can load files are not supported: \input",
             ],
         )
 
