@@ -9,6 +9,7 @@ Requires markdown-it-py and PyYAML, which is installed together with yamllint.
 import re
 import sys
 from datetime import date
+from html.parser import HTMLParser
 from pathlib import Path
 
 import yaml
@@ -37,6 +38,21 @@ LATEX_FILE = re.compile(
     r"|openin|csname|special)(?![a-z@])",  # codespell:ignore openin
     re.IGNORECASE,
 )
+
+
+class ImageParser(HTMLParser):
+    """Collect the paths of all images in HTML."""
+
+    def __init__(self):
+        super().__init__()
+        self.images = []
+
+    def handle_starttag(self, tag, attrs):
+        """Add the path of an image."""
+        # As in browsers, the first of several attributes with this name counts.
+        source = next((value for name, value in attrs if name == "src"), None)
+        if tag == "img" and source:
+            self.images.append(source.strip())
 
 
 def read_recipe(path):
@@ -185,8 +201,9 @@ def find_images(body):
         for child in token.children or ()
         if child.type == "image"
     ]
-    source = r"<img\s(?:[^<>]*\s)?src\s*=\s*[\"']?([^\"'<>]*)"
-    return images + re.findall(source, html, re.IGNORECASE)
+    parser = ImageParser()
+    parser.feed(html)
+    return images + parser.images
 
 
 def check_local_files(body):
