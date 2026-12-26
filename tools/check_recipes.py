@@ -61,12 +61,15 @@ def parse(path):
 
 
 def parse_body(body):
-    """Return level-1 headings and (level-2 heading, has content) pairs."""
+    """Return level-1 headings and (level-2 heading, has content) pairs.
+
+    Level-1 headings in lists and quotes are None, as they cannot be the title.
+    """
     titles, sections = [], []
     tokens = MarkdownIt("commonmark").parse(body)
     for index, token in enumerate(tokens):
         if token.type == "heading_open" and token.tag == "h1":
-            titles.append(tokens[index + 1].content)
+            titles.append(None if token.level else tokens[index + 1].content)
         elif token.type == "heading_open" and token.tag == "h2":
             sections.append((tokens[index + 1].content, False))
         elif (
@@ -118,7 +121,10 @@ def check_body(title, headings, sections, allowed):
     """Compare the title and the sections with the template."""
     errors = []
     if headings != [title]:
-        errors.append("the only level-1 heading must be identical to 'title'")
+        errors.append(
+            "the only level-1 heading must be identical to 'title' "
+            "and not be in a list or quote"
+        )
 
     names = [name for name, _ in sections]
     errors += [f"missing section '{n}'" for n in REQUIRED_SECTIONS if n not in names]
@@ -149,8 +155,14 @@ def find_images(body):
             body,
             flags=re.MULTILINE,
         )
-    # CommonMark has no footnotes and would read them as definitions of links.
-    body = re.sub(r"^ {0,3}\[\^[^]\n]+\]:", "", body, flags=re.MULTILINE)
+    # CommonMark has no footnotes, but list items have the same indentation.
+    body = re.sub(
+        r"^([ \t]*(?:(?:[>*+-]|\d+[.)])[ \t]+)+|) {0,3}\[\^[^]\n]+\]:[ \t]*"
+        r"(?:\n(?:[ \t]*\n)*(?: {4}|\t))?",
+        r"\1-   ",
+        body,
+        flags=re.MULTILINE,
+    )
     references = {}
     tokens = markdown.parse(body, references)
     html = "\n".join(

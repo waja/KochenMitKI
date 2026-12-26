@@ -108,9 +108,9 @@ class ParseBodyTest(unittest.TestCase):
         self.assertEqual(headings(body), (["A", "C"], ["B"]))
 
     def test_nested_headings(self):
-        """Headings in lists and quotes are rendered as headings, too."""
+        """Headings in lists and quotes are headings, too, but not the title."""
         body = "# A\n\n- # B\n- ## C\n\n> D\n> ===\n"
-        self.assertEqual(headings(body), (["A", "B", "D"], ["C"]))
+        self.assertEqual(headings(body), (["A", None, None], ["C"]))
 
     def test_section_content(self):
         """A comment alone is not content."""
@@ -180,6 +180,10 @@ class CheckLocalFilesTest(unittest.TestCase):
             "![Bild][a]\n\n[a]: mein bild.png",
             "<div>![Bild][a]</div>\n\n[a]: a.png",
             "Text[^1]\n\n[^1]: ![Bild](a.png)",
+            "Text[^1]\n\n[^1]:\n    ![Bild](a.png)",
+            "Text[^1]\n\n[^1]:\n\n    ![Bild](a.png)",
+            "Text[^1]\n\n[^1]: Text\n\n    ![Bild](a.png)",
+            "Text[^1]\n\n> [^1]: ![Bild](a.png)",
         ):
             with self.subTest(body):
                 self.assertEqual(len(check_local_files(f"# A\n\n{body}\n")), 1)
@@ -225,6 +229,8 @@ class CheckLocalFilesTest(unittest.TestCase):
             "[Rezept](a.md)",
             "`![Bild](a.png)`",
             "```\n![Bild](a.png)\n```",
+            "Text[^1]\n\n[^1]:\n        ![Bild](a.png)",
+            "Text[^1]\n\n[^1]: Text\n\n        ![Bild](a.png)",
             "<!-- ![Bild](a.png) -->",
             "Text <!-- ![Bild](a.png) <img src='a.png'> --> Text",
             "`![Bild](mein bild.png)` und `<img src='a.png'>`",
