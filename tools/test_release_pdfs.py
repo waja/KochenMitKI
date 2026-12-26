@@ -5,10 +5,13 @@ after the title. The text between them is exactly the title with the values belo
 regardless of the position on the page, the title and the text of the recipe.
 """
 
+import base64
+import http.server
 import os
 import re
 import subprocess
 import tempfile
+import threading
 import unicodedata
 import unittest
 from pathlib import Path
@@ -137,6 +140,12 @@ title: Fremder Name
 
 # The variant of Markdown that the release uses.
 FORMAT = "".join(re.findall(r"^from\+?=(\S+)", release_script(), re.MULTILINE))
+
+# A PNG file with one pixel.
+PIXEL = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAA"
+    "AElFTkSuQmCC"
+)
 
 BOTTOM = 45  # points at the bottom of a page that contain only the footer
 
@@ -432,11 +441,28 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("[Bild][datei]", self.combined)
 
 
+class ImageHandler(http.server.BaseHTTPRequestHandler):
+    """Serve an image, or redirect to a local file."""
+
+    def do_GET(self):  # pylint: disable=invalid-name
+        """Answer a request."""
+        redirect = self.path == "/redirect.png"
+        self.send_response(302 if redirect else 200)
+        if redirect:
+            self.send_header("Location", self.server.target)
+        self.send_header("Content-Type", "image/png")
+        self.end_headers()
+        self.wfile.write(b"" if redirect else PIXEL)
+
+    def log_message(self, *_):
+        """Do not log requests."""
+
+
 class UntrustedRecipeTest(unittest.TestCase):
     """The PDFs cannot contain other files, even if the recipes were not checked."""
 
     def build(self, text):
-        """Build the PDFs of a recipe, return the process and the text of the PDFs."""
+        """Build the PDFs of a recipe, return the process, their text and images."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             (root / "tools").symlink_to(ROOT / "tools")
@@ -449,14 +475,25 @@ class UntrustedRecipeTest(unittest.TestCase):
                 check=False,
                 capture_output=True,
                 text=True,
-                env={**os.environ, "GITHUB_REF_NAME": "test"},
+                env={
+                    **os.environ,
+                    "GITHUB_REF_NAME": "test",
+                    "no_proxy": "127.0.0.1",
+                },
             )
             paths = sorted((root / "dist").iterdir())
-            return process, ["\n".join(pdf_pages(path)) for path in paths]
+            images = [
+                subprocess.run(
+                    ["pdfimages", "-list", str(path)], check=True, capture_output=True
+                ).stdout.count(b"\n")
+                - 2
+                for path in paths
+            ]
+            return process, ["\n".join(pdf_pages(path)) for path in paths], images
 
     def test_latex(self):
         """LaTeX and metadata in the text are text."""
-        process, texts = self.build(TOTAL.replace("\nText\n", COMMANDS))
+        process, texts, _ = self.build(TOTAL.replace("\nText\n", COMMANDS))
         self.assertEqual(process.returncode, 0, process.stderr)
         self.assertEqual(len(texts), 2)
         for text in texts:
@@ -464,6 +501,24 @@ class UntrustedRecipeTest(unittest.TestCase):
             self.assertEqual(text.count("Fremder Name"), 1)
             # Each command is visible, except for line breaks and ligatures.
             self.assertGreaterEqual(text.count("geheim.tex"), 10)
+
+    def test_web_images(self):
+        """Both PDFs contain images from the web, but no local file behind them."""
+        with tempfile.NamedTemporaryFile(suffix=".png") as file:
+            file.write(PIXEL)
+            file.flush()
+            with http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0), ImageHandler
+            ) as server:
+                server.target = Path(file.name).as_uri()
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                url = f"http://127.0.0.1:{server.server_port}"
+                for name, expected in (("image", 2), ("redirect", 0)):
+                    with self.subTest(name):
+                        text = f"\nText ![Bild]({url}/{name}.png) Text\n"
+                        process, _, images = self.build(TOTAL.replace("\nText\n", text))
+                        self.assertEqual(sum(images), expected, process.stderr)
+                server.shutdown()
 
     def test_local_images(self):
         """Neither PDF is built with a local image, however it is written."""
@@ -477,7 +532,9 @@ class UntrustedRecipeTest(unittest.TestCase):
             "<div>![Bild](geheim.png)</div>",
         ):
             with self.subTest(image):
-                process, texts = self.build(TOTAL.replace("\nText\n", f"\n{image}\n"))
+                process, texts, _ = self.build(
+                    TOTAL.replace("\nText\n", f"\n{image}\n")
+                )
                 self.assertNotEqual(process.returncode, 0)
                 self.assertIn("local images are not supported", process.stderr)
                 self.assertEqual(texts, [])

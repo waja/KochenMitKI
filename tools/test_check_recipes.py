@@ -73,6 +73,17 @@ class WorkflowTest(unittest.TestCase):
                 # Functions such as always() would ignore a failed check.
                 self.assertEqual(jobs[name]["if"], condition)
 
+    def test_permissions(self):
+        """The steps that build PDFs get no credentials, pull requests only read."""
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        workflow = yaml.safe_load(text)
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", workflow["jobs"]["test_pdfs"])
+        self.assertNotRegex(text, r"secrets|github\.token|GITHUB_TOKEN")
+        for name in ("test_pdfs", "publish_release"):
+            checkout = workflow["jobs"][name]["steps"][0]
+            self.assertIs(checkout["with"]["persist-credentials"], False)
+
 
 class ParseBodyTest(unittest.TestCase):
     """Only headings that are rendered as such are counted."""
