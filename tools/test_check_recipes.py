@@ -15,6 +15,7 @@ import yaml
 from check_recipes import (
     ROOT,
     TEMPLATE,
+    check_body,
     check_local_files,
     check_recipe,
     find_duplicates,
@@ -22,7 +23,14 @@ from check_recipes import (
     parse,
     parse_body,
 )
-from prepare_recipe import add_info, escape_latex, escape_markdown, is_zero, prepare
+from prepare_recipe import (
+    add_info,
+    escape_latex,
+    escape_markdown,
+    is_zero,
+    plain,
+    prepare,
+)
 
 sys.path.insert(0, str(ROOT / "bin"))
 make_index = importlib.import_module("make_index")
@@ -319,10 +327,13 @@ class FindRecipesTest(unittest.TestCase):
     def release(self):
         """Run the release script on the test files."""
         (self.root / "tools").symlink_to(ROOT / "tools")
-        # A stand-in for pandoc that copies its input to the output file.
+        # A stand-in for pandoc that writes all input files to the output file.
         pandoc = self.root / "bin/pandoc"
         pandoc.parent.mkdir()
-        pandoc.write_text('#!/bin/sh\ncp "$1" "$3"\n', encoding="utf-8")
+        pandoc.write_text(
+            '#!/bin/bash\nwhile [ "$1" != -o ]; do shift; done\ncat "${@:3}" > "$2"\n',
+            encoding="utf-8",
+        )
         pandoc.chmod(0o755)
         subprocess.run(
             ["bash", "-c", release_script()],
@@ -372,9 +383,9 @@ class FindRecipesTest(unittest.TestCase):
             built,
             ["KochenMitKI_test.pdf", "new\nline.pdf", "plain\n.pdf", "plain.pdf"],
         )
-        combined = (self.root / "combined.md").read_text(encoding="utf-8")
+        combined = (self.root / "dist/KochenMitKI_test.pdf").read_text(encoding="utf-8")
         for name in names:
-            self.assertIn(f"- {Path(name).stem} (v1.0)", combined)
+            self.assertIn(f"- {plain(Path(name).stem)} (v1.0)\n", combined)
             self.assertIn(f"Text of {name!r}", combined)
 
     def test_servings_and_times(self):
@@ -390,22 +401,44 @@ class FindRecipesTest(unittest.TestCase):
             expected = (
                 f"{title}\n\n**Portionen:** 2 \\# b · **Vorbereitung:** 15 Minuten\n"
             )
-            for part in ("single", "combined"):
-                self.assertIn(expected, prepare(part, self.root / "01_A/a.md"))
+            self.assertIn(expected, prepare("body", self.root / "01_A/a.md"))
         self.release()
-        combined = (self.root / "combined.md").read_text(encoding="utf-8")
+        single, combined = (
+            (self.root / f"dist/{name}.pdf").read_text(encoding="utf-8")
+            for name in ("a", "KochenMitKI_test")
+        )
         self.assertIn("- a (v1.0 \\# b)\n", combined)
-        for text in (combined, (self.root / "dist/a.pdf").read_text(encoding="utf-8")):
+        for text in (single, combined):
             self.assertIn(expected, text)
         version = (self.root / "pdf_version.tex").read_text(encoding="utf-8")
         self.assertEqual(version, "\\newcommand{\\recipeversion}{1.0 \\# b}\n")
 
     def test_nested_title(self):
-        """Values are only added below a title outside of lists and quotes."""
+        """The check rejects every recipe whose title cannot be followed by values."""
         meta, info = {"servings": 2}, "\n\n**Portionen:** 2\n\n"
-        for body in ("> # A\n> Text\n", "- # A\n\n  Text\n", "1. # A\n   Text\n"):
-            self.assertEqual(add_info(meta, body), body)
-            self.assertEqual(add_info(meta, f"{body}\n# B\n"), f"{body}\n# B{info}")
+        nested = "the only level-1 heading must be identical to 'title' and"
+        for body in (
+            "> # A\n> Text\n",
+            "> A\n> ===\n",
+            "- # A\n\n  Text\n",
+            "1. # A\n   Text\n",
+            "> - # A\n",
+            "- > # A\n",
+            "## A\n",
+            "Text\n",
+        ):
+            with self.subTest(body):
+                errors = check_body("A", *parse_body(body), [])
+                self.assertTrue(errors[0].startswith(nested), errors)
+                with self.assertRaises(ValueError):
+                    add_info(meta, body)
+                self.assertEqual(add_info({}, body), body)
+                self.assertEqual(add_info(meta, f"{body}\n# B\n"), f"{body}\n# B{info}")
+        for body in ("# A\n", "A\n===\n", "Text\n\n# A\n", "> Text\n\n# A #\n"):
+            with self.subTest(body):
+                errors = check_body("A", *parse_body(body), [])
+                self.assertFalse(errors[0].startswith(nested), errors)
+                self.assertIn(info, add_info(meta, body))
 
     def test_zero_times(self):
         """Times of zero are recognized in all spellings, other times are not."""

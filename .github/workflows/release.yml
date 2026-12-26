@@ -7,6 +7,7 @@ on:
       - "[0-9]*_*/**"
       - ".github/workflows/release.yml"
       - "tools/check_recipes.py"
+      - "tools/pdf_filter.lua"
       - "tools/prepare_recipe.py"
       - "tools/test_check_recipes.py"
       - "tools/test_release_pdfs.py"
@@ -111,61 +112,67 @@ jobs:
           \pagestyle{plain}
           EOF
 
+          # Recipes are untrusted input. Pandoc reads LaTeX, math and metadata in them as
+          # text, so that they cannot read files. The filter rejects local images.
+          # With --file-scope, links and images cannot refer to other recipes.
+          from=markdown-raw_tex-raw_attribute-tex_math_dollars-latex_macros
+          from+=-yaml_metadata_block-pandoc_title_block
+          options=(
+            --from="$from"
+            --file-scope
+            --lua-filter=tools/pdf_filter.lua
+            --pdf-engine=xelatex
+            --include-in-header=pdf_header.tex
+            -V geometry:margin=2cm
+            -V fontsize=11pt
+            --toc --toc-depth=2
+          )
+          # Second barrier: no commands and no files outside of the working directory
+          export shell_escape=f openin_any=p openout_any=p
+          # Pandoc needs this for special characters in arguments, such as the title.
+          export LC_ALL=C.UTF-8
+
           # Build one PDF per recipe
           while IFS= read -r -d '' file; do
             base=${file##*/}
             base=${base%.md}
             python3 tools/prepare_recipe.py footer "$file" > pdf_version.tex
-            python3 tools/prepare_recipe.py single "$file" > recipe.md
-            pandoc recipe.md \
-              -o "dist/${base}.pdf" \
-              --pdf-engine=xelatex \
-              --include-in-header=pdf_header.tex \
+            python3 tools/prepare_recipe.py metadata "$file" > pdf_metadata.yaml
+            python3 tools/prepare_recipe.py body "$file" > recipe.md
+            pandoc "${options[@]}" \
+              --metadata-file=pdf_metadata.yaml \
               --include-in-header=pdf_version.tex \
               --include-in-header=pdf_footer.tex \
-              -V geometry:margin=2cm \
-              -V fontsize=11pt \
-              --toc --toc-depth=2
+              -o "dist/${base}.pdf" recipe.md
           done < recipe_list.txt
 
           # Build combined PDF with cover page
           RELEASE_TAG="${GITHUB_REF_NAME:-manual}"
           RELEASE_TAG_SAFE="${RELEASE_TAG//\//-}"
           {
-            echo "---"
-            echo "title: \"KochenMitKI – Collection ${RELEASE_TAG}\""
-            echo "date: \"$(date +%Y-%m-%d)\""
-            echo "---"
-            echo ""
             echo "Included recipe versions:"
             echo ""
             while IFS= read -r -d '' file; do
-              base=${file##*/}
-              base=${base%.md}
-              ver=$(python3 tools/prepare_recipe.py version "$file")
-              echo "- ${base} (v${ver})"
+              python3 tools/prepare_recipe.py overview "$file"
             done < recipe_list.txt
-            echo ""
           } > combined.md
 
           # Start every recipe on a new page
+          mkdir -p combined
+          parts=()
           while IFS= read -r -d '' file; do
+            part="combined/${#parts[@]}.md"
             {
-              echo ""
-              printf '%s\n' '\newpage'
-              echo ""
-              python3 tools/prepare_recipe.py combined "$file"
-              echo ""
-            } >> combined.md
+              printf '::: newpage\n:::\n\n'
+              python3 tools/prepare_recipe.py body "$file"
+            } > "$part"
+            parts+=("$part")
           done < recipe_list.txt
 
-          pandoc combined.md \
-            -o "dist/KochenMitKI_${RELEASE_TAG_SAFE}.pdf" \
-            --pdf-engine=xelatex \
-            --include-in-header=pdf_header.tex \
-            -V geometry:margin=2cm \
-            -V fontsize=11pt \
-            --toc --toc-depth=2
+          pandoc "${options[@]}" \
+            --metadata=title:"KochenMitKI – Collection ${RELEASE_TAG}" \
+            --metadata=date:"$(date +%Y-%m-%d)" \
+            -o "dist/KochenMitKI_${RELEASE_TAG_SAFE}.pdf" combined.md "${parts[@]}"
 
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:

@@ -31,8 +31,8 @@ EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
 # Such as \input, \includegraphics, \lstinputlisting and \InputIfFileExists. \csname can
-# build any of these names. TeX has more ways to hide a command, so this list prevents
-# mistakes, but it is no protection against malicious recipes.
+# build any of these names. TeX has more ways to hide a command, so this list only
+# reports mistakes early. The PDFs show LaTeX in recipes as text, see release.yml.
 LATEX_FILE = re.compile(
     r"\\(?:[a-z@]*(?:include|input)[a-z@]*|XeTeX(?:pic|pdf)file"
     r"|openin|csname|special)(?![a-z@])",  # codespell:ignore openin
@@ -215,7 +215,7 @@ def check_local_files(body):
     errors = [
         f"local images are not supported: {image}"
         for image in find_images(body)
-        if not re.match(r"(?:https?|data):", image, re.IGNORECASE)
+        if not re.match(r"https?://|data:", image, re.IGNORECASE)
     ]
     # Pandoc and CommonMark differ in what is code, so this applies to code as well.
     errors += [

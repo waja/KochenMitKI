@@ -20,6 +20,9 @@ The template is the schema: `make check-recipes` compares every recipe with it.
   PDFs do not show `notes`.
 - The PDFs show `servings`, `prep_time`, `cook_time` and `total_time` below the title. Empty values
   and times of zero are left out. The PDF of a single recipe shows `version` in its footer.
+- A time is zero if it consists only of zeros and German units from seconds to days, such as
+  `"0 Minuten"`, `"0:00"` or `"0 Std. und 0 Min."`. Every other text is shown, so use `""` instead
+  of values such as `"0 Wochen"` or `"0 Minuten (roh)"`.
 - `last_modified` is the date of the last change to the ingredients, quantities, times or steps.
   Changes to the structure or added hints do not count.
 - `version` lives only here, not in the filename or the body.
@@ -29,11 +32,10 @@ The template is the schema: `make check-recipes` compares every recipe with it.
 Recipes must not embed images or other files from the repository, in Markdown, HTML or LaTeX. Paths
 that work on GitHub do not work in the PDFs. `make check-recipes` rejects local images and the
 common LaTeX commands that can load files, such as `\includegraphics`, `\input`, `\openin` and
-`\csname`, even in code. Images from the web and other LaTeX commands are allowed.
+`\csname`, even in code. Images from the web are allowed.
 
-The LaTeX check is a list of known commands. It prevents mistakes, but LaTeX has more ways to load
-a file, so it does not make recipes from untrusted sources safe. Review their LaTeX before building
-PDFs.
+The PDFs show LaTeX and math in recipes as plain text and are not built with local images, even if
+the check missed them. Images from the web are downloaded during the build.
 
 ## Sections
 

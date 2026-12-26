@@ -13,7 +13,7 @@ import unicodedata
 import unittest
 from pathlib import Path
 
-from check_recipes import ROOT, find_recipes, parse, read_recipe
+from check_recipes import ROOT, check_local_files, find_recipes, parse, read_recipe
 from markdown_it import MarkdownIt
 from prepare_recipe import INFO, is_zero, plain
 from test_check_recipes import release_script
@@ -60,7 +60,8 @@ NO_TIMES = TOTAL.replace("0,5 Stunden", "0:00").replace("Nur Gesamtzeit", "Ohne 
 
 # Recipes with the same title. The first one has no values, but text that looks like
 # them, an introduction before the title and several pages.
-SAME_TITLE = """---
+SAME_TITLE = (
+    """---
 title: "Gleicher Name"
 version: ""
 servings: ""
@@ -77,21 +78,24 @@ Einleitung
 Gleicher Name Portionen: 3
 
 ## Zutaten
-
-\\newpage
-
+"""
+    + 60 * """
 Gleicher Name
 
 Portionen: 3 Zutaten
 """
+)
 SAME_TITLE_VALUES = SAME_TITLE.replace('servings: ""', "servings: 4").replace(
     'version: ""', f'version: "1.0{"-lange-Version" * 8}"'
 )
 
-# A title and a file name with a link that is defined in the text of the recipe.
+# A title with a link that is defined in the text of the recipe.
 REFERENCE = TOTAL.replace("Nur Gesamtzeit", "[Suppe][rezept]").replace(
     "\nText\n", "\nText\n\n[rezept]: https://example.org\n"
 )
+# An image in one recipe that only another recipe defines, so neither has an image.
+IMAGE = TOTAL.replace("\nText\n", "\nText ![Bild][datei]\n")
+IMAGE_PATH = TOTAL.replace("\nText\n", "\nText\n\n[datei]: geheim.png\n")
 # Text that looks like the markers of another recipe.
 MARKERS = TOTAL.replace("\nText\n", "\nTITELANFANG0X Text TITELEN**DE**0X\n")
 # Text before the title and in the table of contents that looks like the overview.
@@ -102,6 +106,37 @@ INTRODUCTION = TOTAL.replace("\n# ", f"\n{OVERVIEW}\n\n# ").replace(
 
 SPECIAL_INFO = r"Portionen: 2 # *große* \textbf{Teller} · Vorbereitung: 15 Minuten"
 VERSION = r"1.0--b # \textbf{x} {} $%&_~^ \undefined"
+
+# LaTeX and metadata that would read a file, also in ways that the check does not find.
+SECRET = "GEHEIMNIS"
+COMMANDS = r"""
+\input{geheim.tex}
+
+Text $\input{geheim.tex}$ und `\input{geheim.tex}`{=latex}
+
+```{=latex}
+\input{geheim.tex}
+\^^69nput{geheim.tex}
+\catcode`\!=0 !input{geheim.tex}
+\makeatletter\@nameuse{input}{geheim.tex}\makeatother
+```
+
+\begin{center}
+\csname input\endcsname{geheim.tex}
+\openin1=geheim.tex \read1 to\x \x
+\end{center}
+
+\newcommand{\x}{\input{geheim.tex}} $\x$
+
+---
+header-includes: \AtBeginDocument{\input{geheim.tex}}
+include-before: "`\\input{geheim.tex}`{=latex}"
+title: Fremder Name
+...
+"""
+
+# The variant of Markdown that the release uses.
+FORMAT = "".join(re.findall(r"^from\+?=(\S+)", release_script(), re.MULTILINE))
 
 BOTTOM = 45  # points at the bottom of a page that contain only the footer
 
@@ -146,7 +181,7 @@ def pdf_pages(path, footer=False):
 def visible(markdown):
     """Return the text that Pandoc shows for Markdown, without empty lines."""
     result = subprocess.run(
-        ["pandoc", "--from=markdown", "--to=plain", "--wrap=none"],
+        ["pandoc", f"--from={FORMAT}", "--to=plain", "--wrap=none"],
         input=markdown,
         check=True,
         capture_output=True,
@@ -277,9 +312,11 @@ class ReleaseTest(unittest.TestCase):
             ("total", TOTAL),
             ("without_times", NO_TIMES),
             ("same_title", SAME_TITLE),
-            # Pandoc shows only the text of this link.
+            # File names are plain text, even if they look like Markdown.
             ("[Suppe](notizen)", SAME_TITLE_VALUES),
-            ("[Suppe][rezept]", REFERENCE),
+            (r"\input{x} *$y$* [Suppe][rezept]", REFERENCE),
+            ("image", IMAGE),
+            ("image_path", IMAGE_PATH),
             ("markers", MARKERS),
         ):
             texts[f"{category}/{unused(stem, stems)}.md"] = text
@@ -315,10 +352,7 @@ class ReleaseTest(unittest.TestCase):
         files = (root / "recipe_list.txt").read_text(encoding="utf-8").split("\0")
         cls.order = [Path(name).stem for name in files[:-1]]
         bodies = [read_recipe(root / name)[1] for name in files[:-1]]
-        # Pandoc resolves links in titles and file names within the whole document.
         cls.expected = dict(zip(cls.order, map(visible, bodies)))
-        overview = "\n".join(f"- {stem} (v)" for stem in cls.order)
-        cls.expected_combined = visible("\n\n\\newpage\n\n".join([overview, *bodies]))
 
     def title(self, text, stem):
         """Return the title of a recipe and the values below it."""
@@ -341,12 +375,9 @@ class ReleaseTest(unittest.TestCase):
         """Both PDFs show exactly the nonempty and nonzero values below the title."""
         for stem in self.order:
             info = info_line(self.recipes[stem][0])
-            for text, expected in (
-                (self.texts[stem], self.expected[stem]),
-                (self.combined, self.expected_combined),
-            ):
+            title = self.title(self.expected[stem], stem)
+            for text in (self.texts[stem], self.combined):
                 with self.subTest(stem, combined=text is self.combined):
-                    title = self.title(expected, stem)
                     found = self.title(text, stem)
                     # The pattern itself would be an unreadable message.
                     match = re.fullmatch(title_pattern(title, info), found)
@@ -362,14 +393,12 @@ class ReleaseTest(unittest.TestCase):
                     self.assertTrue(match, f"{version!r} expected: {footer!r}")
 
     def test_overview(self):
-        """The collection lists all recipes with the visible text of their file name."""
-        # Pandoc reads the file names as Markdown.
-        entries = self.expected_combined.split("\n")[: len(self.order)]
-        patterns = []
-        for stem, entry in zip(self.order, entries, strict=True):
-            version = plain(self.recipes[stem][0]["version"]) or "unknown"
-            name = words(entry.rpartition("(v)")[0])
-            patterns.append(rf"[\W_]*{name}[\W_]*{literal(f'(v{version})')}")
+        """The collection lists all recipes with their literal file name and version."""
+        entries = [
+            f"{stem} (v{plain(self.recipes[stem][0]['version']) or 'unknown'})"
+            for stem in self.order
+        ]
+        patterns = [rf"[\W_]*?{literal(entry)}" for entry in entries]
         # The table of contents and the first recipe may contain the same heading.
         text = self.combined.partition(self.markers[self.order[0]][0])[0]
         start = re.search(f"{OVERVIEW}(?={patterns[0]})", text)
@@ -395,6 +424,63 @@ class ReleaseTest(unittest.TestCase):
             self.assertNotRegex(title, r"\b0 Minuten")
             self.assertNotIn("Kochzeit", title)
             self.assertNotIn("Gesamt", title)
+
+    def test_references(self):
+        """Recipes cannot define the images of other recipes."""
+        for text in (IMAGE, IMAGE_PATH):
+            self.assertEqual(check_local_files(text), [])
+        self.assertIn("[Bild][datei]", self.combined)
+
+
+class UntrustedRecipeTest(unittest.TestCase):
+    """The PDFs cannot contain other files, even if the recipes were not checked."""
+
+    def build(self, text):
+        """Build the PDFs of a recipe, return the process and the text of the PDFs."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "tools").symlink_to(ROOT / "tools")
+            (root / "01_Test").mkdir()
+            (root / "01_Test/recipe.md").write_text(text, encoding="utf-8")
+            (root / "geheim.tex").write_text(SECRET, encoding="utf-8")
+            process = subprocess.run(
+                ["bash", "-c", release_script()],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                text=True,
+                env={**os.environ, "GITHUB_REF_NAME": "test"},
+            )
+            paths = sorted((root / "dist").iterdir())
+            return process, ["\n".join(pdf_pages(path)) for path in paths]
+
+    def test_latex(self):
+        """LaTeX and metadata in the text are text."""
+        process, texts = self.build(TOTAL.replace("\nText\n", COMMANDS))
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(len(texts), 2)
+        for text in texts:
+            self.assertNotIn(SECRET, text)
+            self.assertEqual(text.count("Fremder Name"), 1)
+            # Each command is visible, except for line breaks and ligatures.
+            self.assertGreaterEqual(text.count("geheim.tex"), 10)
+
+    def test_local_images(self):
+        """Neither PDF is built with a local image, however it is written."""
+        for image in (
+            "![Bild](geheim.png)",
+            "![Bild](/tmp/geheim.png)",
+            "![Bild](file:geheim.png)",
+            "![Bild](//geheim.png)",
+            "![Bild][a]\n\n[a]: geheim.png",
+            "Text[^1]\n\n[^1]:\n    ![Bild](geheim.png)",
+            "<div>![Bild](geheim.png)</div>",
+        ):
+            with self.subTest(image):
+                process, texts = self.build(TOTAL.replace("\nText\n", f"\n{image}\n"))
+                self.assertNotEqual(process.returncode, 0)
+                self.assertIn("local images are not supported", process.stderr)
+                self.assertEqual(texts, [])
 
 
 if __name__ == "__main__":
