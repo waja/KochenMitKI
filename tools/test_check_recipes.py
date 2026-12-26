@@ -15,7 +15,7 @@ import yaml
 from check_recipes import (
     ROOT,
     TEMPLATE,
-    check_images,
+    check_local_files,
     check_recipe,
     find_duplicates,
     find_recipes,
@@ -128,8 +128,8 @@ class ParseBodyTest(unittest.TestCase):
             self.assertEqual(headings(body), (["A"], ["B"]))
 
 
-class CheckImagesTest(unittest.TestCase):
-    """Recipes must not use local images, because the PDFs would not show them."""
+class CheckLocalFilesTest(unittest.TestCase):
+    """Recipes must not embed files from the repository."""
 
     def test_local_images(self):
         """They are found wherever Markdown renders an image."""
@@ -143,14 +143,50 @@ class CheckImagesTest(unittest.TestCase):
             "## A ![Bild](a.png)",
             "![Bild](file:assets/a.png)",
             "![Bild](file:///assets/a.png)",
+            "![Bild](assets/mein bild.png)",
+            "![Bild]( <assets/mein bild.png>)",
+            "<div>![Bild](a.png)</div>",
+            "<div>\n![Bild](a.png)\n</div>",
+            '<img alt="Bild" src="../assets/a.png">',
+            "Text <img src='a.png'> Text",
         ):
             with self.subTest(body):
-                self.assertEqual(len(check_images(f"# A\n\n{body}\n")), 1)
+                self.assertEqual(len(check_local_files(f"# A\n\n{body}\n")), 1)
+
+    def test_latex_files(self):
+        """Commands that load files are found regardless of arguments and context."""
+        for body in (
+            r"\includegraphics{assets/bild.png}",
+            r"\includegraphics[width=5cm]{../assets/bild.png}",
+            r"\includegraphics* [width=5cm] {/assets/mein bild}",
+            "\\includegraphics\n  [width=5cm]\n  {bild.png}",
+            r"\input{assets/text.tex}",
+            r"\input assets/text",
+            r"\include{text}",
+            r"\includepdf{a.pdf}",
+            r"\lstinputlisting{a.txt}",
+            r"\InputIfFileExists{a.tex}{}{}",
+            r'\XeTeXpicfile "a.png"',
+            r"Text \input{a.tex} Text",
+            r"$\input{a.tex}$",
+            r"`\input{a.tex}`{=latex}",
+            "```{=latex}\n\\input{a.tex}\n```",
+            "\\begin{center}\n\n    \\input{a.tex}\n\n\\end{center}",
+            "<div>\\input{a.tex}</div>",
+        ):
+            with self.subTest(body):
+                self.assertEqual(len(check_local_files(f"# A\n\n{body}\n")), 1)
 
     def test_other_text(self):
-        """Web images, links, code and comments are no local images."""
+        """Web images, links, code, comments and other LaTeX load no local files."""
         for body in (
             "![Bild](https://example.org/a.png)",
+            "![Bild](https://example.org/mein bild.png)",
+            "<div>![Bild](https://example.org/a.png)</div>",
+            '<img data-src="a" src="https://example.org/a.png">',
+            "\\newpage",
+            r"\textbf{Text} \vspace{1cm} $\frac{1}{2}$ \index{input}",
+            "input, include und includegraphics",
             "[Rezept](a.md)",
             "`![Bild](a.png)`",
             "```\n![Bild](a.png)\n```",
@@ -158,7 +194,7 @@ class CheckImagesTest(unittest.TestCase):
             "Fertig!",
         ):
             with self.subTest(body):
-                self.assertEqual(check_images(f"# A\n\n{body}\n"), [])
+                self.assertEqual(check_local_files(f"# A\n\n{body}\n"), [])
 
     def test_recipe(self):
         """The check of a recipe reports them."""

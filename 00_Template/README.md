@@ -24,11 +24,12 @@ The template is the schema: `make check-recipes` compares every recipe with it.
   Changes to the structure or added hints do not count.
 - `version` lives only here, not in the filename or the body.
 
-## Images
+## Images and other files
 
-Recipes must not embed images or other files from the repository, neither in Markdown nor in LaTeX.
-The PDFs would not show images with a path that works on GitHub. `make check-recipes` rejects such
-images in Markdown.
+Recipes must not embed images or other files from the repository, in Markdown, HTML or LaTeX.
+Paths that work on GitHub do not work in the PDFs. `make check-recipes` rejects local images and
+LaTeX commands that load files, such as `\includegraphics` and `\input`, even in code. Images from
+the web and other LaTeX commands are allowed.
 
 ## Sections
 

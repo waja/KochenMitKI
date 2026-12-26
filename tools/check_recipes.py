@@ -29,6 +29,12 @@ EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 # As in CommonMark, an unclosed comment runs to the end of the file.
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
+# Such as \input, \includegraphics, \lstinputlisting and \InputIfFileExists.
+LATEX_FILE = re.compile(
+    r"\\(?:[a-z@]*(?:include|input)[a-z@]*|XeTeX(?:pic|pdf)file)(?![a-z@])",
+    re.IGNORECASE,
+)
+
 
 def read_recipe(path):
     """Return frontmatter and body."""
@@ -127,26 +133,44 @@ def check_body(title, headings, sections, allowed):
     return errors
 
 
-def check_images(body):
-    """Reject images from local files, which are missing in the PDFs.
+def check_local_files(body):
+    """Reject local images and LaTeX commands that load files.
 
-    Pandoc looks for them in the root of the repository instead of the directory of
-    the recipe. Raw LaTeX is not checked.
+    Pandoc looks for the files in the root of the repository instead of the directory
+    of the recipe, so a path that works on GitHub does not work in the PDFs.
     """
     markdown = MarkdownIt("commonmark")
     # Unlike Pandoc, the default does not accept "file:" as an image.
     markdown.validateLink = lambda url: True
-    sources = [
-        child.attrs["src"]
-        for token in markdown.parse(body)
-        for child in token.children or ()
-        if child.type == "image"
+    images, texts = [], []
+    for token in markdown.parse(body):
+        children = token.children or ()
+        images += [child.attrs["src"] for child in children if child.type == "image"]
+        texts.append(
+            "".join(
+                c.content for c in children if c.type not in ("image", "code_inline")
+            )
+        )
+        if token.type == "html_block":
+            texts.append(COMMENT.sub("", token.content))
+    # Pandoc also accepts Markdown images within HTML and with spaces in their path.
+    for text in texts:
+        images += re.findall(
+            r"<img\s(?:[^>]*\s)?src\s*=\s*[\"']?([^\"'>]*)", text, re.IGNORECASE
+        )
+        images += re.findall(r"!\[[^\]]*\]\(\s*<?([^)]*)", text)
+
+    errors = [
+        f"local images are not supported: {image}"
+        for image in images
+        if not re.match(r"(?:https?|data):", image, re.IGNORECASE)
     ]
-    return [
-        f"local images are not supported: {source}"
-        for source in sources
-        if not re.match(r"(?:https?|data):", source, re.IGNORECASE)
+    # Pandoc and CommonMark differ in what is code, so this applies to code as well.
+    errors += [
+        f"LaTeX commands that load files are not supported: {command}"
+        for command in LATEX_FILE.findall(body)
     ]
+    return errors
 
 
 def check_recipe(path, schema, allowed):
@@ -158,7 +182,7 @@ def check_recipe(path, schema, allowed):
     return (
         check_frontmatter(meta, schema)
         + check_body(meta.get("title"), *parse_body(body), allowed)
-        + check_images(body)
+        + check_local_files(body)
     )
 
 
