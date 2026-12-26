@@ -1,0 +1,556 @@
+"""Build the PDFs of a release with Pandoc and XeLaTeX and check their text.
+
+The copies of the recipes for this test have a marker paragraph directly before and
+after the title. The text between them is exactly the title with the values below it,
+regardless of the position on the page, the title and the text of the recipe.
+"""
+
+import base64
+import http.server
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import unicodedata
+import unittest
+from pathlib import Path
+
+from check_recipes import ROOT, check_local_files, find_recipes, parse, read_recipe
+from markdown_it import MarkdownIt
+from prepare_recipe import INFO, is_zero, plain
+from test_check_recipes import release_script
+
+# Values with quotes, comments, line breaks and LaTeX or Markdown syntax.
+SPECIAL = r"""---
+title: 'Test & \textbf{Name} $x$'
+version: '1.0--b # \textbf{x} {} $%&_~^ \undefined' # comment
+servings: '2 # *große* \textbf{Teller}' # comment
+prep_time: |
+  15
+  Minuten
+cook_time: '0 Minuten'
+total_time: '' # comment
+lang: de
+---
+
+Setext
+======
+
+## Zutaten
+
+Text
+"""
+
+# Recipes with only a total time and without any times.
+TOTAL = """---
+title: "Nur Gesamtzeit"
+version: "1.0"
+servings: 2
+prep_time: ""
+cook_time: "00 Minuten"
+total_time: "0,5 Stunden"
+lang: "de"
+---
+
+# Nur Gesamtzeit
+
+## Zutaten
+
+Text
+"""
+NO_TIMES = TOTAL.replace("0,5 Stunden", "0:00").replace("Nur Gesamtzeit", "Ohne Zeiten")
+
+# Recipes with the same title. The first one has no values, but text that looks like
+# them, an introduction before the title and several pages.
+SAME_TITLE = (
+    """---
+title: "Gleicher Name"
+version: ""
+servings: ""
+prep_time: ""
+cook_time: "0 Stunden und 0 Minuten"
+total_time: ""
+lang: "de"
+---
+
+Einleitung
+
+# Gleicher Name
+
+Gleicher Name Portionen: 3
+
+## Zutaten
+"""
+    + 60 * """
+Gleicher Name
+
+Portionen: 3 Zutaten
+"""
+)
+SAME_TITLE_VALUES = SAME_TITLE.replace('servings: ""', "servings: 4").replace(
+    'version: ""', f'version: "1.0{"-lange-Version" * 8}"'
+)
+
+# A title with a link that is defined in the text of the recipe.
+REFERENCE = TOTAL.replace("Nur Gesamtzeit", "[Suppe][rezept]").replace(
+    "\nText\n", "\nText\n\n[rezept]: https://example.org\n"
+)
+# An image in one recipe that only another recipe defines, so neither has an image.
+IMAGE = TOTAL.replace("\nText\n", "\nText ![Bild][datei]\n")
+IMAGE_PATH = TOTAL.replace("\nText\n", "\nText\n\n[datei]: geheim.png\n")
+# Text that looks like the markers of another recipe.
+MARKERS = TOTAL.replace("\nText\n", "\nTITELANFANG0X Text TITELEN**DE**0X\n")
+# Text before the title and in the table of contents that looks like the overview.
+OVERVIEW = "Included recipe versions:"
+INTRODUCTION = TOTAL.replace("\n# ", f"\n{OVERVIEW}\n\n# ").replace(
+    "\nText\n", f"\nText\n\n## {OVERVIEW}\n"
+)
+
+SPECIAL_INFO = r"Portionen: 2 # *große* \textbf{Teller} · Vorbereitung: 15 Minuten"
+VERSION = r"1.0--b # \textbf{x} {} $%&_~^ \undefined"
+
+# LaTeX and metadata that would read a file, also in ways that the check does not find.
+SECRET = "GEHEIMNIS"
+COMMANDS = r"""
+\input{geheim.tex}
+
+Text $\input{geheim.tex}$ und `\input{geheim.tex}`{=latex}
+
+```{=latex}
+\input{geheim.tex}
+\^^69nput{geheim.tex}
+\catcode`\!=0 !input{geheim.tex}
+\makeatletter\@nameuse{input}{geheim.tex}\makeatother
+```
+
+\begin{center}
+\csname input\endcsname{geheim.tex}
+\openin1=geheim.tex \read1 to\x \x
+\end{center}
+
+\newcommand{\x}{\input{geheim.tex}} $\x$
+
+---
+header-includes: \AtBeginDocument{\input{geheim.tex}}
+include-before: "`\\input{geheim.tex}`{=latex}"
+title: Fremder Name
+...
+
+::: newpage
+Neue Seite
+:::
+"""
+
+# The variant of Markdown that the release uses.
+FORMAT = "".join(re.findall(r"^from\+?=(\S+)", release_script(), re.MULTILINE))
+
+# A PNG file with one pixel.
+PIXEL = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAA"
+    "AElFTkSuQmCC"
+)
+
+BOTTOM = 45  # points at the bottom of a page that contain only the footer
+
+
+def normalize(text):
+    """Replace characters such as "²" or an italic "𝑎", as PDFs may differ in them."""
+    return unicodedata.normalize("NFKC", text)
+
+
+def mark(text, markers):
+    """Add marker paragraphs before and after the title of a recipe."""
+    front, body = re.match(r"(---\n.*?\n---\n)(.*)", text, re.DOTALL).groups()
+    tokens = MarkdownIt("commonmark").parse(body)
+    start, end = next(token.map for token in tokens if token.tag == "h1")
+    lines = body.split("\n")
+    lines[end:end] = ["", markers[1], ""]
+    lines[start:start] = ["", markers[0], ""]
+    return front + "\n".join(lines)
+
+
+def pdf_pages(path, footer=False):
+    """Return the text of each page of a PDF, either without or only its footer."""
+    info = subprocess.run(
+        ["pdfinfo", str(path)], check=True, capture_output=True, text=True
+    )
+    width, height = re.search(r"Page size: +([\d.]+) x ([\d.]+)", info.stdout).groups()
+    split = int(float(height)) - BOTTOM
+    # The raw order keeps a wrapped version together and the page number behind it.
+    area = ["-raw", "-y", split, "-H", BOTTOM] if footer else ["-layout", "-H", split]
+    result = subprocess.run(
+        ["pdftotext", *map(str, area), "-W", str(int(float(width))), str(path), "-"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return [
+        "\n".join(" ".join(line.split()) for line in page.split("\n") if line.strip())
+        for page in normalize(result.stdout).split("\f")[:-1]
+    ]
+
+
+def visible(markdown):
+    """Return the text that Pandoc shows for Markdown, without empty lines."""
+    result = subprocess.run(
+        ["pandoc", f"--from={FORMAT}", "--to=plain", "--wrap=none"],
+        input=markdown,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    lines = normalize(result.stdout).split("\n")
+    return "\n".join(line for line in lines if line.strip())
+
+
+def unused_markers(texts):
+    """Return two words that appear in none of the texts, however they are formatted."""
+    taken = re.sub(r"[\W_]", "", "".join([*texts, *map(visible, texts)]))
+    start, end = "TITELANFANG", "TITELENDE"
+    while start in taken or end in taken:
+        start, end = f"{start}X", f"{end}X"
+    return start, end
+
+
+def words(text):
+    """Return a pattern for Markdown text, whose punctuation may differ in PDFs."""
+    return r"[\W_]*".join(re.sub(r"[\W_]", "", text))
+
+
+def literal(text):
+    """Return a pattern for exactly this text, which may be wrapped anywhere."""
+    parts = [
+        r"(?:-?\n)?".join(re.escape(char) for char in word)
+        for word in normalize(text).split()
+    ]
+    return r"\s".join(parts).replace('"', '["”]')
+
+
+def footer_pattern(version, page):
+    """Return a pattern for the footer of a single PDF."""
+    return rf"{literal(f'Rezeptversion {version}')}\s{page}"
+
+
+def title_pattern(title, info):
+    """Return a pattern for the title of a recipe with the values below it."""
+    return rf"[\W_]*{words(title)}[\W_]*{literal(info)}\s*"
+
+
+def info_line(meta):
+    """Return the nonempty and nonzero values of a recipe as shown in the PDFs."""
+    values = {label: plain(meta[key]) for key, label in INFO.items()}
+    return " · ".join(
+        f"{label}: {value}"
+        for label, value in values.items()
+        if value and not is_zero(value)
+    )
+
+
+def unused(name, taken):
+    """Return the name, extended until it is not taken."""
+    while name in taken:
+        name += "x"
+    return name
+
+
+class PatternTest(unittest.TestCase):
+    """The patterns accept line breaks, but no other values."""
+
+    def test_unused_markers(self):
+        """Markers differ from existing text, even if only its formatting hides it."""
+        self.assertEqual(unused_markers(["Text"]), ("TITELANFANG", "TITELENDE"))
+        for text in ("TITELANFANG0X", "TITELEN**DE**", "TITELEND&#69;"):
+            self.assertEqual(unused_markers([text]), ("TITELANFANGX", "TITELENDEX"))
+
+    def test_footer(self):
+        """The version is complete and separate from the page number."""
+        for version, text in (
+            ("1.0", "Rezeptversion 1.0 1"),
+            ("1.0", "Rezeptversion 1.0\n1"),
+            ("1.0-beta", "Rezeptversion 1.0-\nbeta 1"),
+        ):
+            self.assertRegex(text, rf"\A{footer_pattern(version, 1)}\Z")
+        for version, text in (
+            ("1.0", "Rezeptversion 1.01 1"),
+            ("1.0", "Rezeptversion 1.01"),
+            ("1.0", "Rezeptversion 1.0 11"),
+            ("1.0", "Rezeptversion 1.0 1 1"),
+            ("1.01", "Rezeptversion 1.0 1"),
+            ("1.0 1", "Rezeptversion 1.01 1"),
+        ):
+            self.assertNotRegex(text, rf"\A{footer_pattern(version, 1)}\Z")
+
+    def test_title(self):
+        """Exactly the expected values follow the title, or none at all."""
+        for info, text in (
+            ("", "(Schnelle) Suppe"),
+            ("Portionen: 2", "(Schnelle)\nSuppe\nPortionen: 2"),
+            ("Gesamt: 0,5 Stunden", "(Schnelle) Suppe\nGesamt: 0,5 Stun-\nden"),
+        ):
+            pattern = title_pattern("(Schnelle) Suppe", info)
+            self.assertRegex(text, rf"\A{pattern}\Z")
+        for info, text in (
+            ("", "Suppe\nPortionen: 2"),
+            ("Portionen: 2", "Suppe"),
+            ("Portionen: 2", "Suppe\nPortionen: 2,5"),
+            ("Portionen: 2", "Suppe\nPortionen: 2 Teller"),
+            ("Portionen: 2", "Suppe\nPortionen: 2 · Kochzeit: 0 Minuten"),
+            ("Gesamt: 0,5 Stunden", "Suppe\nGesamt: 05 Stunden"),
+        ):
+            self.assertNotRegex(text, rf"\A{title_pattern('Suppe', info)}\Z")
+
+
+class ReleaseTest(unittest.TestCase):
+    """The release contains all recipes and shows their frontmatter values."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Build all recipes and some with special values in a temporary directory."""
+        with tempfile.TemporaryDirectory() as directory:
+            cls.build(Path(directory).resolve())
+
+    @classmethod
+    def build(cls, root):
+        """Run the release script in a directory and read the PDFs."""
+        texts = {
+            name: path.read_text(encoding="utf-8")
+            for name, path in find_recipes(ROOT).items()
+        }
+        stems = {Path(name).stem for name in texts}
+        category = unused("99_Test", {Path(name).parts[0] for name in texts})
+        cls.special = unused("special", stems)
+        for stem, text in (
+            (cls.special, SPECIAL),
+            ("total", TOTAL),
+            ("without_times", NO_TIMES),
+            ("same_title", SAME_TITLE),
+            # File names are plain text, even if they look like Markdown.
+            ("[Suppe](notizen)", SAME_TITLE_VALUES),
+            (r"\input{x} *$y$* [Suppe][rezept]", REFERENCE),
+            ("image", IMAGE),
+            ("image_path", IMAGE_PATH),
+            ("markers", MARKERS),
+        ):
+            texts[f"{category}/{unused(stem, stems)}.md"] = text
+        # Only the introduction of the first recipe directly follows the overview.
+        texts[f"000_Test/{unused('introduction', stems)}.md"] = INTRODUCTION
+        start, end = unused_markers([*texts, *texts.values()])
+        cls.markers = {
+            Path(name).stem: (f"{start}{number}X", f"{end}{number}X")
+            for number, name in enumerate(texts)
+        }
+        for name, text in texts.items():
+            (root / name).parent.mkdir(exist_ok=True)
+            (root / name).write_text(
+                mark(text, cls.markers[Path(name).stem]), encoding="utf-8"
+            )
+        cls.recipes = {path.stem: parse(path) for path in find_recipes(root).values()}
+
+        combined = unused("KochenMitKI_test", cls.recipes)
+        (root / "tools").symlink_to(ROOT / "tools")
+        subprocess.run(
+            ["bash", "-c", release_script()],
+            cwd=root,
+            check=True,
+            env={
+                **os.environ,
+                "GITHUB_REF_NAME": combined.removeprefix("KochenMitKI_"),
+            },
+        )
+        paths = {path.stem: path for path in (root / "dist").iterdir()}
+        cls.combined = "\n".join(pdf_pages(paths.pop(combined)))
+        cls.texts = {stem: "\n".join(pdf_pages(path)) for stem, path in paths.items()}
+        cls.footers = {stem: pdf_pages(path, True) for stem, path in paths.items()}
+        files = (root / "recipe_list.txt").read_text(encoding="utf-8").split("\0")
+        cls.order = [Path(name).stem for name in files[:-1]]
+        bodies = [read_recipe(root / name)[1] for name in files[:-1]]
+        cls.expected = dict(zip(cls.order, map(visible, bodies)))
+
+    def title(self, text, stem):
+        """Return the title of a recipe and the values below it."""
+        start, end = self.markers[stem]
+        found = re.findall(f"{start}(.*?){end}", text, re.DOTALL)
+        self.assertEqual(len(found), 1, f"{stem} must appear once")
+        return found[0].strip()
+
+    def test_files(self):
+        """There is one PDF per recipe."""
+        self.assertCountEqual(self.texts, self.recipes)
+        self.assertCountEqual(self.order, self.recipes)
+
+    def test_order(self):
+        """The recipes in the collection have the same order as in the overview."""
+        starts = [self.markers[stem][0] for stem in self.order]
+        self.assertEqual(re.findall("|".join(starts), self.combined), starts)
+
+    def test_values(self):
+        """Both PDFs show exactly the nonempty and nonzero values below the title."""
+        for stem in self.order:
+            info = info_line(self.recipes[stem][0])
+            title = self.title(self.expected[stem], stem)
+            for text in (self.texts[stem], self.combined):
+                with self.subTest(stem, combined=text is self.combined):
+                    found = self.title(text, stem)
+                    # The pattern itself would be an unreadable message.
+                    match = re.fullmatch(title_pattern(title, info), found)
+                    self.assertTrue(match, f"{title!r}, {info!r} expected: {found!r}")
+
+    def test_footers(self):
+        """Every page of a single PDF shows the version and the page number."""
+        for stem, footers in self.footers.items():
+            version = plain(self.recipes[stem][0]["version"]) or "unknown"
+            for page, footer in enumerate(footers, 1):
+                with self.subTest(stem, page=page):
+                    match = re.fullmatch(footer_pattern(version, page), footer)
+                    self.assertTrue(match, f"{version!r} expected: {footer!r}")
+
+    def test_overview(self):
+        """The collection lists all recipes with their literal file name and version."""
+        entries = [
+            f"{stem} (v{plain(self.recipes[stem][0]['version']) or 'unknown'})"
+            for stem in self.order
+        ]
+        patterns = [rf"[\W_]*?{literal(entry)}" for entry in entries]
+        # The table of contents and the first recipe may contain the same heading.
+        text = self.combined.partition(self.markers[self.order[0]][0])[0]
+        start = re.search(f"{OVERVIEW}(?={patterns[0]})", text)
+        self.assertTrue(start, f"no overview that starts with {entries[0]!r}")
+        text = text[start.end() :]
+        for entry, pattern in zip(entries, patterns):
+            match = re.match(pattern, text)
+            self.assertTrue(match, f"{entry!r} expected: {text[:200]!r}")
+            text = text[match.end() :]
+
+    def test_special_values(self):
+        """Values appear literally and below an underlined title."""
+        self.assertIn(r"Test & \textbf{Name} $x$", self.texts[self.special])
+        self.assertEqual(self.footers[self.special], [f"Rezeptversion {VERSION} 1"])
+        self.assertIn(f"{self.special} (v{VERSION})", self.combined)
+        for text in (self.texts[self.special], self.combined):
+            self.assertEqual(self.title(text, self.special), f"Setext\n{SPECIAL_INFO}")
+
+    def test_omitted_times(self):
+        """Neither PDF of the recipe with special values shows empty or zero times."""
+        for text in (self.texts[self.special], self.combined):
+            title = self.title(text, self.special)
+            self.assertNotRegex(title, r"\b0 Minuten")
+            self.assertNotIn("Kochzeit", title)
+            self.assertNotIn("Gesamt", title)
+
+    def test_references(self):
+        """Recipes cannot define the images of other recipes."""
+        for text in (IMAGE, IMAGE_PATH):
+            self.assertEqual(check_local_files(text), [])
+        self.assertIn("[Bild][datei]", self.combined)
+
+
+class ImageHandler(http.server.BaseHTTPRequestHandler):
+    """Serve an image, or redirect to a local file."""
+
+    def do_GET(self):  # pylint: disable=invalid-name
+        """Answer a request."""
+        self.server.paths.add(self.path)
+        redirect = self.path == "/redirect.png"
+        self.send_response(302 if redirect else 200)
+        if redirect:
+            self.send_header("Location", self.server.target)
+        self.send_header("Content-Type", "image/png")
+        self.end_headers()
+        self.wfile.write(b"" if redirect else PIXEL)
+
+    def log_message(self, *_):
+        """Do not log requests."""
+
+
+class UntrustedRecipeTest(unittest.TestCase):
+    """The PDFs cannot contain other files, even if the recipes were not checked."""
+
+    def build(self, text):
+        """Build the PDFs of a recipe, return the process, their text and images."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "tools").symlink_to(ROOT / "tools")
+            (root / "01_Test").mkdir()
+            (root / "01_Test/recipe.md").write_text(text, encoding="utf-8")
+            (root / "geheim.tex").write_text(SECRET, encoding="utf-8")
+            process = subprocess.run(
+                ["bash", "-c", release_script()],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                text=True,
+                env={
+                    **os.environ,
+                    "GITHUB_REF_NAME": "test",
+                    "no_proxy": "127.0.0.1",
+                },
+            )
+            paths = sorted((root / "dist").iterdir())
+            images = [
+                subprocess.run(
+                    ["pdfimages", "-list", str(path)], check=True, capture_output=True
+                ).stdout.count(b"\n")
+                - 2
+                for path in paths
+            ]
+            return process, ["\n".join(pdf_pages(path)) for path in paths], images
+
+    def test_latex(self):
+        """LaTeX and metadata in the text are text."""
+        process, texts, _ = self.build(TOTAL.replace("\nText\n", COMMANDS))
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(len(texts), 2)
+        for text in texts:
+            self.assertNotIn(SECRET, text)
+            self.assertEqual(text.count("Fremder Name"), 1)
+            self.assertIn("Neue Seite", text)
+            # Each command is visible, except for line breaks and ligatures.
+            self.assertGreaterEqual(text.count("geheim.tex"), 10)
+
+    def test_web_images(self):
+        """Both PDFs contain images from the web, but no local file behind them."""
+        with tempfile.NamedTemporaryFile(suffix=".png") as file:
+            file.write(PIXEL)
+            file.flush()
+            with http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0), ImageHandler
+            ) as server:
+                server.paths = set()
+                server.target = Path(file.name).as_uri()
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                url = f"http://127.0.0.1:{server.server_port}"
+                for name, expected in (("image", 2), ("redirect", 0)):
+                    with self.subTest(name):
+                        text = f"\nText ![Bild]({url}/{name}.png) Text\n"
+                        process, _, images = self.build(TOTAL.replace("\nText\n", text))
+                        # A redirect to a file is a broken image and may stop the build.
+                        self.assertIn(f"/{name}.png", server.paths)
+                        self.assertEqual(sum(images), expected, process.stderr)
+                        if expected:
+                            self.assertEqual(process.returncode, 0, process.stderr)
+                            self.assertEqual(len(images), 2)
+                server.shutdown()
+
+    def test_local_images(self):
+        """Neither PDF is built with a local image, however it is written."""
+        for image in (
+            "![Bild](geheim.png)",
+            "![Bild](/tmp/geheim.png)",
+            "![Bild](file:geheim.png)",
+            "![Bild](//geheim.png)",
+            "![Bild][a]\n\n[a]: geheim.png",
+            "Text[^1]\n\n[^1]:\n    ![Bild](geheim.png)",
+            "<div>![Bild](geheim.png)</div>",
+        ):
+            with self.subTest(image):
+                process, texts, _ = self.build(
+                    TOTAL.replace("\nText\n", f"\n{image}\n")
+                )
+                self.assertNotEqual(process.returncode, 0)
+                self.assertIn("local images are not supported", process.stderr)
+                self.assertEqual(texts, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

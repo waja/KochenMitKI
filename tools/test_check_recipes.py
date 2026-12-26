@@ -12,7 +12,25 @@ from pathlib import Path
 from unittest.mock import patch
 
 import yaml
-from check_recipes import ROOT, find_duplicates, find_recipes, parse_body
+from check_recipes import (
+    ROOT,
+    TEMPLATE,
+    check_body,
+    check_local_files,
+    check_recipe,
+    find_duplicates,
+    find_recipes,
+    parse,
+    parse_body,
+)
+from prepare_recipe import (
+    add_info,
+    escape_latex,
+    escape_markdown,
+    is_zero,
+    plain,
+    prepare,
+)
 
 sys.path.insert(0, str(ROOT / "bin"))
 make_index = importlib.import_module("make_index")
@@ -31,6 +49,40 @@ def headings(body):
     """Return the level-1 and level-2 headings that the checker finds."""
     titles, sections = parse_body(body)
     return titles, [name for name, _ in sections]
+
+
+class WorkflowTest(unittest.TestCase):
+    """The release workflow checks the recipes before it builds PDFs."""
+
+    def test_check_before_pdfs(self):
+        """Without a successful check, neither pull requests nor tags build PDFs."""
+        jobs = yaml.safe_load(
+            (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        )["jobs"]
+        # No condition may skip the check.
+        self.assertEqual(
+            jobs["lint-frontmatter"],
+            {"uses": "./.github/workflows/lint-frontmatter.yml"},
+        )
+        for name, condition in (
+            ("test_pdfs", "github.event_name == 'pull_request'"),
+            ("publish_release", "github.ref_type == 'tag'"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(jobs[name]["needs"], "lint-frontmatter")
+                # Functions such as always() would ignore a failed check.
+                self.assertEqual(jobs[name]["if"], condition)
+
+    def test_permissions(self):
+        """The steps that build PDFs get no credentials, pull requests only read."""
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        workflow = yaml.safe_load(text)
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", workflow["jobs"]["test_pdfs"])
+        self.assertNotRegex(text, r"secrets|github\.token|GITHUB_TOKEN")
+        for name in ("test_pdfs", "publish_release"):
+            checkout = workflow["jobs"][name]["steps"][0]
+            self.assertIs(checkout["with"]["persist-credentials"], False)
 
 
 class ParseBodyTest(unittest.TestCase):
@@ -75,9 +127,9 @@ class ParseBodyTest(unittest.TestCase):
         self.assertEqual(headings(body), (["A", "C"], ["B"]))
 
     def test_nested_headings(self):
-        """Headings in lists and quotes are rendered as headings, too."""
+        """Headings in lists and quotes are headings, too, but not the title."""
         body = "# A\n\n- # B\n- ## C\n\n> D\n> ===\n"
-        self.assertEqual(headings(body), (["A", "B", "D"], ["C"]))
+        self.assertEqual(headings(body), (["A", None, None], ["C"]))
 
     def test_section_content(self):
         """A comment alone is not content."""
@@ -116,6 +168,125 @@ class ParseBodyTest(unittest.TestCase):
         for before in ("Text\n", "- item", "1. item", "> quote", "### C", "```\n```"):
             body = f"# A\n\n## B\n\n{before}\n---\n"
             self.assertEqual(headings(body), (["A"], ["B"]))
+
+
+class CheckLocalFilesTest(unittest.TestCase):
+    """Recipes must not embed files from the repository."""
+
+    def test_local_images(self):
+        """They are found wherever Markdown renders an image."""
+        for body in (
+            "![Bild](../assets/a.png)",
+            "![Bild](/assets/a.png)",
+            "- Text ![](a.png 'Titel')",
+            "| A |\n| - |\n| ![Bild](a.png) |",
+            "[![Bild](a.png)](https://example.org)",
+            "![Bild][a]\n\n[a]: a.png",
+            "## A ![Bild](a.png)",
+            "![Bild](file:assets/a.png)",
+            "![Bild](file:///assets/a.png)",
+            "![Bild](assets/mein bild.png)",
+            "![Bild]( <assets/mein bild.png>)",
+            "<div>![Bild](a.png)</div>",
+            "<div>\n![Bild](a.png)\n</div>",
+            '<img alt="Bild" src="../assets/a.png">',
+            "Text <img src='a.png'> Text",
+            "<img src='a.png' alt='Text src=https://example.org/a.png'>",
+            "<IMG alt='a > b'\nsrc = \"Oma's bild.png\"/>",
+            "![Bild](mein bild.png 'Titel')",
+            "![Bild](assets/a(b).png)",
+            "![Bild](mein bild (1).png)",
+            "![Bild](Oma's bild.png)",
+            "![Bild](mein\nbild.png)",
+            "![Bild][a]\n\n[a]: mein bild.png",
+            "<div>![Bild][a]</div>\n\n[a]: a.png",
+            "Text[^1]\n\n[^1]: ![Bild](a.png)",
+            "Text[^1]\n\n[^1]:\n    ![Bild](a.png)",
+            "Text[^1]\n\n[^1]:\n\n    ![Bild](a.png)",
+            "Text[^1]\n\n[^1]: Text\n\n    ![Bild](a.png)",
+            "Text[^1]\n\n> [^1]: ![Bild](a.png)",
+        ):
+            with self.subTest(body):
+                self.assertEqual(len(check_local_files(f"# A\n\n{body}\n")), 1)
+
+    def test_latex_files(self):
+        """Commands that load files are found regardless of arguments and context."""
+        for body in (
+            r"\includegraphics{assets/bild.png}",
+            r"\includegraphics[width=5cm]{../assets/bild.png}",
+            r"\includegraphics* [width=5cm] {/assets/mein bild}",
+            "\\includegraphics\n  [width=5cm]\n  {bild.png}",
+            r"\input{assets/text.tex}",
+            r"\input assets/text",
+            r"\include{text}",
+            r"\includepdf{a.pdf}",
+            r"\lstinputlisting{a.txt}",
+            r"\InputIfFileExists{a.tex}{}{}",
+            r'\XeTeXpicfile "a.png"',
+            r"\csname input\endcsname{a.tex}",
+            r"\openin1=a.tex \read1 to\x \x",  # codespell:ignore openin
+            r"\newread\f \openin\f=a.tex",  # codespell:ignore openin
+            r"\special{pdf:image (a.png)}",
+            r"Text \input{a.tex} Text",
+            r"$\input{a.tex}$",
+            r"`\input{a.tex}`{=latex}",
+            "```{=latex}\n\\input{a.tex}\n```",
+            "\\begin{center}\n\n    \\input{a.tex}\n\n\\end{center}",
+            "<div>\\input{a.tex}</div>",
+        ):
+            with self.subTest(body):
+                self.assertEqual(len(check_local_files(f"# A\n\n{body}\n")), 1)
+
+    def test_other_text(self):
+        """Web images, links, code, comments and other LaTeX load no local files."""
+        for body in (
+            "![Bild](https://example.org/a.png)",
+            "![Bild](https://example.org/mein bild.png)",
+            "<div>![Bild](https://example.org/a.png)</div>",
+            '<img data-src="a" src="https://example.org/a.png">',
+            "<img src='https://example.org/a.png' alt='Text src=a.png'>",
+            "\\newpage",
+            r"\textbf{Text} \vspace{1cm} $\frac{1}{2}$ \index{input}",
+            "input, include und includegraphics",
+            "[Rezept](a.md)",
+            "`![Bild](a.png)`",
+            "```\n![Bild](a.png)\n```",
+            "Text[^1]\n\n[^1]:\n        ![Bild](a.png)",
+            "Text[^1]\n\n[^1]: Text\n\n        ![Bild](a.png)",
+            "<!-- ![Bild](a.png) -->",
+            "Text <!-- ![Bild](a.png) <img src='a.png'> --> Text",
+            "`![Bild](mein bild.png)` und `<img src='a.png'>`",
+            r"\![Bild](mein bild.png) und \<img src='a.png'>",
+            "<pre>![Bild](a.png)</pre>",
+            "<textarea>\n![Bild](a.png)\n</textarea>",
+            "![Bild][a]\n\n[a]: https://example.org/mein bild.png",
+            "Text &lt;img src='a.png'&gt; und &#33;[Bild](a.png)",
+            "Fertig!",
+        ):
+            with self.subTest(body):
+                self.assertEqual(check_local_files(f"# A\n\n{body}\n"), [])
+
+    def test_recipe(self):
+        """The check of a recipe reports them."""
+        schema, _, sections = parse(TEMPLATE)
+        allowed = [name for name, _ in sections]
+        text = TEMPLATE.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "recipe.md"
+            path.write_text(text, encoding="utf-8")
+            before = check_recipe(path, schema, allowed)
+            path.write_text(
+                f"{text}\n![Bild](a.png)\n\n\\input{{a.tex}}\n", encoding="utf-8"
+            )
+            after = check_recipe(path, schema, allowed)
+        self.assertEqual(
+            after,
+            [
+                *before,
+                "local images are not supported: a.png",
+                r"LaTeX commands that can load files are not supported: \input",
+            ],
+        )
 
 
 class FindRecipesTest(unittest.TestCase):
@@ -164,6 +335,27 @@ class FindRecipesTest(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
 
+    def release(self):
+        """Run the release script on the test files."""
+        (self.root / "tools").symlink_to(ROOT / "tools")
+        # A stand-in for pandoc that writes all input files to the output file.
+        pandoc = self.root / "bin/pandoc"
+        pandoc.parent.mkdir()
+        pandoc.write_text(
+            '#!/bin/bash\nwhile [ "$1" != -o ]; do shift; done\ncat "${@:3}" > "$2"\n',
+            encoding="utf-8",
+        )
+        pandoc.chmod(0o755)
+        subprocess.run(
+            ["bash", "-c", release_script()],
+            cwd=self.root,
+            check=True,
+            env={
+                "PATH": f"{pandoc.parent}:{os.environ['PATH']}",
+                "GITHUB_REF_NAME": "test",
+            },
+        )
+
     def test_category_names(self):
         """Categories start with a number and an underscore."""
         self.create("01_A/a.md", "2_B/b.md", "103_C_D/c.md")
@@ -196,30 +388,93 @@ class FindRecipesTest(unittest.TestCase):
             text = f"---\nversion: 1.0\n---\nText of {name!r}\n"
             (self.root / name).write_text(text, encoding="utf-8")
 
-        # A stand-in for pandoc that copies its input to the output file.
-        pandoc = self.root / "bin/pandoc"
-        pandoc.parent.mkdir()
-        pandoc.write_text('#!/bin/sh\ncp "$1" "$3"\n', encoding="utf-8")
-        pandoc.chmod(0o755)
-        subprocess.run(
-            ["bash", "-c", release_script()],
-            cwd=self.root,
-            check=True,
-            env={
-                "PATH": f"{pandoc.parent}:{os.environ['PATH']}",
-                "GITHUB_REF_NAME": "test",
-            },
-        )
-
+        self.release()
         built = sorted(path.name for path in (self.root / "dist").iterdir())
         self.assertEqual(
             built,
             ["KochenMitKI_test.pdf", "new\nline.pdf", "plain\n.pdf", "plain.pdf"],
         )
-        combined = (self.root / "combined.md").read_text(encoding="utf-8")
+        combined = (self.root / "dist/KochenMitKI_test.pdf").read_text(encoding="utf-8")
         for name in names:
-            self.assertIn(f"- {Path(name).stem} (v1.0)", combined)
+            self.assertIn(f"- {plain(Path(name).stem)} (v1.0)\n", combined)
             self.assertIn(f"Text of {name!r}", combined)
+
+    def test_servings_and_times(self):
+        """The PDFs show the YAML values, but no empty values and zero times."""
+        self.create("01_A/a.md")
+        for title in ("# A", "A\n==="):
+            (self.root / "01_A/a.md").write_text(
+                "---\nversion: '1.0 # b' # comment\nservings: '2 # b' # comment\n"
+                "prep_time: |\n  15\n  Minuten\ncook_time: '0 Minuten'\n"
+                f"total_time: '' # comment\n---\n\n{title}\n\n## B\n",
+                encoding="utf-8",
+            )
+            expected = (
+                f"{title}\n\n**Portionen:** 2 \\# b · **Vorbereitung:** 15 Minuten\n"
+            )
+            self.assertIn(expected, prepare("body", self.root / "01_A/a.md"))
+        self.release()
+        single, combined = (
+            (self.root / f"dist/{name}.pdf").read_text(encoding="utf-8")
+            for name in ("a", "KochenMitKI_test")
+        )
+        self.assertIn("- a (v1.0 \\# b)\n", combined)
+        for text in (single, combined):
+            self.assertIn(expected, text)
+        version = (self.root / "pdf_version.tex").read_text(encoding="utf-8")
+        self.assertEqual(version, "\\newcommand{\\recipeversion}{1.0 \\# b}\n")
+
+    def test_nested_title(self):
+        """The check rejects every recipe whose title cannot be followed by values."""
+        meta, info = {"servings": 2}, "\n\n**Portionen:** 2\n\n"
+        nested = "the only level-1 heading must be identical to 'title' and"
+        for body in (
+            "> # A\n> Text\n",
+            "> A\n> ===\n",
+            "- # A\n\n  Text\n",
+            "1. # A\n   Text\n",
+            "> - # A\n",
+            "- > # A\n",
+            "## A\n",
+            "Text\n",
+        ):
+            with self.subTest(body):
+                errors = check_body("A", *parse_body(body), [])
+                self.assertTrue(errors[0].startswith(nested), errors)
+                with self.assertRaises(ValueError):
+                    add_info(meta, body)
+                self.assertEqual(add_info({}, body), body)
+                self.assertEqual(add_info(meta, f"{body}\n# B\n"), f"{body}\n# B{info}")
+        for body in ("# A\n", "A\n===\n", "Text\n\n# A\n", "> Text\n\n# A #\n"):
+            with self.subTest(body):
+                errors = check_body("A", *parse_body(body), [])
+                self.assertFalse(errors[0].startswith(nested), errors)
+                self.assertIn(info, add_info(meta, body))
+
+    def test_zero_times(self):
+        """Times of zero are recognized in all spellings, other times are not."""
+        for value in (
+            *("0", "0 Minuten", "00 Minuten", "0,0 Minuten", "0.0 Std.", "0:00"),
+            *("00:00 h", "0h", "0 Min.", "0 Stunden", "0 Stunden 0 Minuten"),
+            *("0 Stunden und 0 Minuten", "0 s"),
+        ):
+            self.assertTrue(is_zero(value), value)
+        for value in (
+            *("0,5 Stunden", "00:30", "0:05", "10 Minuten", "100", "1 Stunde"),
+            *("0 Stunden 20 Minuten", "0–10 Minuten", "über Nacht", "Minuten", ""),
+            *("0 Stunden und 20 Minuten", "0 Minuten, plus Ruhezeit", "und"),
+        ):
+            self.assertFalse(is_zero(value), value)
+
+    def test_escaping(self):
+        """Frontmatter values cannot contain Markdown or LaTeX syntax."""
+        text = r"\input{x}#$%&_~^"
+        self.assertEqual(
+            escape_latex(text),
+            r"\textbackslash{}input\{x\}\#\$\%\&\_"
+            r"\textasciitilde{}\textasciicircum{}",
+        )
+        self.assertEqual(escape_markdown(text), r"\\input\{x\}\#\$\%\&\_\~\^")
 
     def test_index_links(self):
         """Special characters in link targets are URL-encoded, slashes are not."""

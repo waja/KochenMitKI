@@ -1,6 +1,16 @@
 name: Create a release with changelog and PDFs
 
 on:
+  # Only tests the PDFs, see test_pdfs
+  pull_request:
+    paths:
+      - "[0-9]*_*/**"
+      - ".github/workflows/release.yml"
+      - "tools/check_recipes.py"
+      - "tools/pdf_filter.lua"
+      - "tools/prepare_recipe.py"
+      - "tools/test_check_recipes.py"
+      - "tools/test_release_pdfs.py"
   push:
     tags:
       - "*"
@@ -14,6 +24,37 @@ permissions:
 jobs:
   lint-frontmatter:
     uses: ./.github/workflows/lint-frontmatter.yml
+  test_pdfs:
+    name: "📄 Test PDFs"
+    if: github.event_name == 'pull_request'
+    needs: lint-frontmatter
+    runs-on: ubuntu-latest
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - &install
+        name: Install Pandoc, LaTeX and Python modules
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pandoc \
+            python3-markdown-it \
+            python3-yaml \
+            texlive-latex-base \
+            texlive-fonts-recommended \
+            texlive-lang-german \
+            texlive-latex-extra \
+            texlive-xetex
+
+      - name: Install pdftotext
+        run: sudo apt-get install -y poppler-utils
+
+      - name: Build and check the PDFs
+        run: python3 tools/test_release_pdfs.py
+
   publish_release:
     name: "📢 Publish Release"
     if: github.ref_type == 'tag'
@@ -23,19 +64,8 @@ jobs:
       contents: write
       pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Install Pandoc and LaTeX
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            pandoc \
-            texlive-latex-base \
-            texlive-fonts-recommended \
-            texlive-latex-extra \
-            texlive-xetex
+      - *checkout
+      - *install
 
       - name: Collect recipes and build PDFs
         run: |
@@ -61,66 +91,88 @@ jobs:
           # Align tables with the text instead of centering them. Pandoc loads
           # longtable only for documents that contain a table.
           cat > pdf_header.tex <<'EOF'
-          \AtBeginDocument{\ifdefined\LTleft\setlength{\LTleft}{0pt}\fi}
+          % Also end a table with a rule before a page break. This reserves the
+          % space for the last rule, which would otherwise move to a new page alone.
+          \AtBeginDocument{\ifdefined\LTleft
+            \setlength{\LTleft}{0pt}
+            \let\pandocendhead\endhead
+            \def\endhead{\pandocendhead\bottomrule\noalign{}\endfoot}
+          \fi}
           EOF
+
+          # Footer of the single PDFs. "plain" is also the style of title pages.
+          cat > pdf_footer.tex <<'EOF'
+          \usepackage{fancyhdr}
+          \fancypagestyle{plain}{%
+            \fancyhf{}%
+            \renewcommand{\headrulewidth}{0pt}%
+            \fancyfoot[L]{Rezeptversion \recipeversion}%
+            \fancyfoot[R]{\thepage}%
+          }
+          \pagestyle{plain}
+          EOF
+
+          # Recipes are untrusted input. Pandoc reads LaTeX, math and metadata in them as
+          # text, so that they cannot read files. The filter rejects local images.
+          # With --file-scope, links and images cannot refer to other recipes.
+          from=markdown-raw_tex-raw_attribute-tex_math_dollars-latex_macros
+          from+=-yaml_metadata_block-pandoc_title_block
+          options=(
+            --from="$from"
+            --file-scope
+            --lua-filter=tools/pdf_filter.lua
+            --pdf-engine=xelatex
+            --include-in-header=pdf_header.tex
+            -V geometry:margin=2cm
+            -V fontsize=11pt
+            --toc --toc-depth=2
+          )
+          # Second barrier: no commands and no files outside of the working directory
+          export shell_escape=f openin_any=p openout_any=p
+          # Pandoc needs this for special characters in arguments, such as the title.
+          export LC_ALL=C.UTF-8
 
           # Build one PDF per recipe
           while IFS= read -r -d '' file; do
             base=${file##*/}
             base=${base%.md}
-            ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
-            ver=${ver:-unknown}
-            pandoc "$file" \
-              -o "dist/${base}.pdf" \
-              --pdf-engine=xelatex \
-              --include-in-header=pdf_header.tex \
-              -V geometry:margin=2cm \
-              -V fontsize=11pt \
-              -V footer="Recipe version ${ver}" \
-              --toc --toc-depth=2
+            python3 tools/prepare_recipe.py footer "$file" > pdf_version.tex
+            python3 tools/prepare_recipe.py metadata "$file" > pdf_metadata.yaml
+            python3 tools/prepare_recipe.py body "$file" > recipe.md
+            pandoc "${options[@]}" \
+              --metadata-file=pdf_metadata.yaml \
+              --include-in-header=pdf_version.tex \
+              --include-in-header=pdf_footer.tex \
+              -o "dist/${base}.pdf" recipe.md
           done < recipe_list.txt
 
           # Build combined PDF with cover page
           RELEASE_TAG="${GITHUB_REF_NAME:-manual}"
           RELEASE_TAG_SAFE="${RELEASE_TAG//\//-}"
           {
-            echo "---"
-            echo "title: \"KochenMitKI – Collection ${RELEASE_TAG}\""
-            echo "date: \"$(date +%Y-%m-%d)\""
-            echo "---"
-            echo ""
             echo "Included recipe versions:"
             echo ""
             while IFS= read -r -d '' file; do
-              base=${file##*/}
-              base=${base%.md}
-              ver=$(awk -F': *' '/^version:/ {gsub(/"/,"",$2); print $2; exit}' "$file")
-              ver=${ver:-unknown}
-              echo "- ${base} (v${ver})"
+              python3 tools/prepare_recipe.py overview "$file"
             done < recipe_list.txt
-            echo ""
           } > combined.md
 
           # Start every recipe on a new page
+          mkdir -p combined
+          parts=()
           while IFS= read -r -d '' file; do
+            part="combined/${#parts[@]}.md"
             {
-              echo ""
-              printf '%s\n' '\newpage'
-              echo ""
-              awk 'NR==1 && $0=="---" { in_fm=1; next }
-                   in_fm && $0=="---" { in_fm=0; next }
-                   !in_fm' "$file"
-              echo ""
-            } >> combined.md
+              printf '::: newpage\n:::\n\n'
+              python3 tools/prepare_recipe.py body "$file"
+            } > "$part"
+            parts+=("$part")
           done < recipe_list.txt
 
-          pandoc combined.md \
-            -o "dist/KochenMitKI_${RELEASE_TAG_SAFE}.pdf" \
-            --pdf-engine=xelatex \
-            --include-in-header=pdf_header.tex \
-            -V geometry:margin=2cm \
-            -V fontsize=11pt \
-            --toc --toc-depth=2
+          pandoc "${options[@]}" \
+            --metadata=title:"KochenMitKI – Collection ${RELEASE_TAG}" \
+            --metadata=date:"$(date +%Y-%m-%d)" \
+            -o "dist/KochenMitKI_${RELEASE_TAG_SAFE}.pdf" combined.md "${parts[@]}"
 
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:

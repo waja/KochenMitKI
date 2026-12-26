@@ -9,6 +9,7 @@ Requires markdown-it-py and PyYAML, which is installed together with yamllint.
 import re
 import sys
 from datetime import date
+from html.parser import HTMLParser
 from pathlib import Path
 
 import yaml
@@ -29,9 +30,33 @@ EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 # As in CommonMark, an unclosed comment runs to the end of the file.
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
+# Such as \input, \includegraphics, \lstinputlisting and \InputIfFileExists. \csname can
+# build any of these names. TeX has more ways to hide a command, so this list only
+# reports mistakes early. The PDFs show LaTeX in recipes as text, see release.yml.
+LATEX_FILE = re.compile(
+    r"\\(?:[a-z@]*(?:include|input)[a-z@]*|XeTeX(?:pic|pdf)file"
+    r"|openin|csname|special)(?![a-z@])",  # codespell:ignore openin
+    re.IGNORECASE,
+)
 
-def parse(path):
-    """Return frontmatter, level-1 headings and (level-2 heading, has content) pairs."""
+
+class ImageParser(HTMLParser):
+    """Collect the paths of all images in HTML."""
+
+    def __init__(self):
+        super().__init__()
+        self.images = []
+
+    def handle_starttag(self, tag, attrs):
+        """Add the path of an image."""
+        # As in browsers, the first of several attributes with this name counts.
+        source = next((value for name, value in attrs if name == "src"), None)
+        if tag == "img" and source:
+            self.images.append(source.strip())
+
+
+def read_recipe(path):
+    """Return frontmatter and body."""
     match = re.match(
         r"---\n(.*?)\n---\n(.*)", path.read_text(encoding="utf-8"), re.DOTALL
     )
@@ -42,16 +67,25 @@ def parse(path):
     if not isinstance(meta, dict):
         raise TypeError("frontmatter is not a list of 'key: value' pairs")
 
-    return meta, *parse_body(match[2])
+    return meta, match[2]
+
+
+def parse(path):
+    """Return frontmatter, level-1 headings and (level-2 heading, has content) pairs."""
+    meta, body = read_recipe(path)
+    return meta, *parse_body(body)
 
 
 def parse_body(body):
-    """Return level-1 headings and (level-2 heading, has content) pairs."""
+    """Return level-1 headings and (level-2 heading, has content) pairs.
+
+    Level-1 headings in lists and quotes are None, as they cannot be the title.
+    """
     titles, sections = [], []
     tokens = MarkdownIt("commonmark").parse(body)
     for index, token in enumerate(tokens):
         if token.type == "heading_open" and token.tag == "h1":
-            titles.append(tokens[index + 1].content)
+            titles.append(None if token.level else tokens[index + 1].content)
         elif token.type == "heading_open" and token.tag == "h2":
             sections.append((tokens[index + 1].content, False))
         elif (
@@ -103,7 +137,10 @@ def check_body(title, headings, sections, allowed):
     """Compare the title and the sections with the template."""
     errors = []
     if headings != [title]:
-        errors.append("the only level-1 heading must be identical to 'title'")
+        errors.append(
+            "the only level-1 heading must be identical to 'title' "
+            "and not be in a list or quote"
+        )
 
     names = [name for name, _ in sections]
     errors += [f"missing section '{n}'" for n in REQUIRED_SECTIONS if n not in names]
@@ -121,14 +158,83 @@ def check_body(title, headings, sections, allowed):
     return errors
 
 
+def find_images(body):
+    """Return the paths of all images in Markdown and HTML."""
+    markdown = MarkdownIt("commonmark")
+    # Unlike CommonMark, Pandoc accepts "file:" and spaces in the path of an image.
+    markdown.validateLink = lambda url: True
+    path = r"(?:[^()<>\"'\n]|(?<=\S)[\"']|\n(?![ \t]*\n)|\([^()<>\"'\n]*\))+"
+    for pattern in (rf"(\]\()({path})", r"^( {0,3}\[[^]\n]+\]:)([^<>\"'\n]+)"):
+        body = re.sub(
+            pattern,
+            lambda match: match[1] + re.sub(r"(?<=\S)\s+(?=\S)", "%20", match[2]),
+            body,
+            flags=re.MULTILINE,
+        )
+    # CommonMark has no footnotes, but list items have the same indentation.
+    body = re.sub(
+        r"^([ \t]*(?:(?:[>*+-]|\d+[.)])[ \t]+)+|) {0,3}\[\^[^]\n]+\]:[ \t]*"
+        r"(?:\n(?:[ \t]*\n)*(?: {4}|\t))?",
+        r"\1-   ",
+        body,
+        flags=re.MULTILINE,
+    )
+    references = {}
+    tokens = markdown.parse(body, references)
+    html = "\n".join(
+        COMMENT.sub("", part.content)
+        for token in tokens
+        for part in (token, *(token.children or ()))
+        if part.type in ("html_block", "html_inline")
+    )
+    # Pandoc also reads Markdown within HTML, except for elements with literal text.
+    text = re.sub(
+        r"<(pre|script|style|textarea)\b.*?(?:</\1\s*>|\Z)",
+        "",
+        html,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    tokens += markdown.parse(re.sub(r"<[^<>]*>", "", text), references)
+    images = [
+        child.attrs["src"]
+        for token in tokens
+        for child in token.children or ()
+        if child.type == "image"
+    ]
+    parser = ImageParser()
+    parser.feed(html)
+    return images + parser.images
+
+
+def check_local_files(body):
+    """Reject local images and common LaTeX commands that can load files.
+
+    Pandoc looks for the files in the root of the repository instead of the directory
+    of the recipe, so a path that works on GitHub does not work in the PDFs.
+    """
+    errors = [
+        f"local images are not supported: {image}"
+        for image in find_images(body)
+        if not re.match(r"https?://|data:", image, re.IGNORECASE)
+    ]
+    # Pandoc and CommonMark differ in what is code, so this applies to code as well.
+    errors += [
+        f"LaTeX commands that can load files are not supported: {command}"
+        for command in LATEX_FILE.findall(body)
+    ]
+    return errors
+
+
 def check_recipe(path, schema, allowed):
     """Return all deviations of one recipe from the template."""
     try:
-        meta, headings, sections = parse(path)
+        meta, body = read_recipe(path)
     except (TypeError, ValueError, yaml.YAMLError) as error:
         return [str(error)]
-    return check_frontmatter(meta, schema) + check_body(
-        meta.get("title"), headings, sections, allowed
+    return (
+        check_frontmatter(meta, schema)
+        + check_body(meta.get("title"), *parse_body(body), allowed)
+        + check_local_files(body)
     )
 
 
