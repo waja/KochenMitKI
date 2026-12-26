@@ -149,6 +149,7 @@ class CheckLocalFilesTest(unittest.TestCase):
             "<div>\n![Bild](a.png)\n</div>",
             '<img alt="Bild" src="../assets/a.png">',
             "Text <img src='a.png'> Text",
+            "![Bild](mein bild.png 'Titel')",
         ):
             with self.subTest(body):
                 self.assertEqual(len(check_local_files(f"# A\n\n{body}\n")), 1)
@@ -191,6 +192,10 @@ class CheckLocalFilesTest(unittest.TestCase):
             "`![Bild](a.png)`",
             "```\n![Bild](a.png)\n```",
             "<!-- ![Bild](a.png) -->",
+            "Text <!-- ![Bild](a.png) <img src='a.png'> --> Text",
+            "`![Bild](mein bild.png)` und `<img src='a.png'>`",
+            r"\![Bild](mein bild.png) und \<img src='a.png'>",
+            "Text &lt;img src='a.png'&gt; und &#33;[Bild](a.png)",
             "Fertig!",
         ):
             with self.subTest(body):
@@ -205,9 +210,18 @@ class CheckLocalFilesTest(unittest.TestCase):
             path = Path(directory) / "recipe.md"
             path.write_text(text, encoding="utf-8")
             before = check_recipe(path, schema, allowed)
-            path.write_text(f"{text}\n![Bild](a.png)\n", encoding="utf-8")
+            path.write_text(
+                f"{text}\n![Bild](a.png)\n\n\\input{{a.tex}}\n", encoding="utf-8"
+            )
             after = check_recipe(path, schema, allowed)
-        self.assertEqual(after, [*before, "local images are not supported: a.png"])
+        self.assertEqual(
+            after,
+            [
+                *before,
+                "local images are not supported: a.png",
+                r"LaTeX commands that load files are not supported: \input",
+            ],
+        )
 
 
 class FindRecipesTest(unittest.TestCase):

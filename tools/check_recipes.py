@@ -133,36 +133,44 @@ def check_body(title, headings, sections, allowed):
     return errors
 
 
+def find_images(body):
+    """Return the paths of all images in Markdown and HTML."""
+    markdown = MarkdownIt("commonmark")
+    # Unlike CommonMark, Pandoc accepts "file:" and spaces in the path of an image.
+    markdown.validateLink = lambda url: True
+    body = re.sub(
+        r"(?<=\]\()[^()<>\"'\n]+",
+        lambda path: re.sub(r"\s+", "%20", path[0].strip()) + " ",
+        body,
+    )
+    tokens = markdown.parse(body)
+    html = "\n".join(
+        COMMENT.sub("", part.content)
+        for token in tokens
+        for part in (token, *(token.children or ()))
+        if part.type in ("html_block", "html_inline")
+    )
+    # Pandoc also reads Markdown within HTML.
+    tokens += markdown.parse(re.sub(r"<[^<>]*>", "", html))
+    images = [
+        child.attrs["src"]
+        for token in tokens
+        for child in token.children or ()
+        if child.type == "image"
+    ]
+    source = r"<img\s(?:[^<>]*\s)?src\s*=\s*[\"']?([^\"'<>]*)"
+    return images + re.findall(source, html, re.IGNORECASE)
+
+
 def check_local_files(body):
-    """Reject local images and LaTeX commands that load files.
+    """Reject local images and common LaTeX commands that load files.
 
     Pandoc looks for the files in the root of the repository instead of the directory
     of the recipe, so a path that works on GitHub does not work in the PDFs.
     """
-    markdown = MarkdownIt("commonmark")
-    # Unlike Pandoc, the default does not accept "file:" as an image.
-    markdown.validateLink = lambda url: True
-    images, texts = [], []
-    for token in markdown.parse(body):
-        children = token.children or ()
-        images += [child.attrs["src"] for child in children if child.type == "image"]
-        texts.append(
-            "".join(
-                c.content for c in children if c.type not in ("image", "code_inline")
-            )
-        )
-        if token.type == "html_block":
-            texts.append(COMMENT.sub("", token.content))
-    # Pandoc also accepts Markdown images within HTML and with spaces in their path.
-    for text in texts:
-        images += re.findall(
-            r"<img\s(?:[^>]*\s)?src\s*=\s*[\"']?([^\"'>]*)", text, re.IGNORECASE
-        )
-        images += re.findall(r"!\[[^\]]*\]\(\s*<?([^)]*)", text)
-
     errors = [
         f"local images are not supported: {image}"
-        for image in images
+        for image in find_images(body)
         if not re.match(r"(?:https?|data):", image, re.IGNORECASE)
     ]
     # Pandoc and CommonMark differ in what is code, so this applies to code as well.
