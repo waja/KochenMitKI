@@ -43,6 +43,29 @@ def headings(body):
     return titles, [name for name, _ in sections]
 
 
+class WorkflowTest(unittest.TestCase):
+    """The release workflow checks the recipes before it builds PDFs."""
+
+    def test_check_before_pdfs(self):
+        """Without a successful check, neither pull requests nor tags build PDFs."""
+        jobs = yaml.safe_load(
+            (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        )["jobs"]
+        # No condition may skip the check.
+        self.assertEqual(
+            jobs["lint-frontmatter"],
+            {"uses": "./.github/workflows/lint-frontmatter.yml"},
+        )
+        for name, condition in (
+            ("test_pdfs", "github.event_name == 'pull_request'"),
+            ("publish_release", "github.ref_type == 'tag'"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(jobs[name]["needs"], "lint-frontmatter")
+                # Functions such as always() would ignore a failed check.
+                self.assertEqual(jobs[name]["if"], condition)
+
+
 class ParseBodyTest(unittest.TestCase):
     """Only headings that are rendered as such are counted."""
 

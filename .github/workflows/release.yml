@@ -22,11 +22,11 @@ permissions:
 
 jobs:
   lint-frontmatter:
-    if: github.ref_type == 'tag'
     uses: ./.github/workflows/lint-frontmatter.yml
   test_pdfs:
     name: "📄 Test PDFs"
     if: github.event_name == 'pull_request'
+    needs: lint-frontmatter
     runs-on: ubuntu-latest
     steps:
       - &checkout

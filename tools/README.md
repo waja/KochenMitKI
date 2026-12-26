@@ -24,8 +24,9 @@ Run `make help` from the repository root to see the available targets.
   after running the tests of the check itself
 
 The release workflow prepares the recipes for the PDFs with `prepare_recipe.py`. For pull requests
-it runs `python3 tools/test_release_pdfs.py`, which builds real PDFs and checks their text. This
-needs Pandoc, XeLaTeX, `pdfinfo` and `pdftotext`, so it is not part of `make check`.
+it checks the recipes and then runs `python3 tools/test_release_pdfs.py`, which builds real PDFs
+and checks their text. This needs Pandoc, XeLaTeX, `pdfinfo` and `pdftotext`, so it is not part of
+`make check`.
 
 ### Formatting
 
