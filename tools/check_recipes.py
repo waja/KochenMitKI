@@ -141,20 +141,32 @@ def find_images(body):
     markdown = MarkdownIt("commonmark")
     # Unlike CommonMark, Pandoc accepts "file:" and spaces in the path of an image.
     markdown.validateLink = lambda url: True
-    body = re.sub(
-        r"(?<=\]\()[^()<>\"'\n]+",
-        lambda path: re.sub(r"\s+", "%20", path[0].strip()) + " ",
-        body,
-    )
-    tokens = markdown.parse(body)
+    path = r"(?:[^()<>\"'\n]|(?<=\S)[\"']|\n(?![ \t]*\n)|\([^()<>\"'\n]*\))+"
+    for pattern in (rf"(\]\()({path})", r"^( {0,3}\[[^]\n]+\]:)([^<>\"'\n]+)"):
+        body = re.sub(
+            pattern,
+            lambda match: match[1] + re.sub(r"(?<=\S)\s+(?=\S)", "%20", match[2]),
+            body,
+            flags=re.MULTILINE,
+        )
+    # CommonMark has no footnotes and would read them as definitions of links.
+    body = re.sub(r"^ {0,3}\[\^[^]\n]+\]:", "", body, flags=re.MULTILINE)
+    references = {}
+    tokens = markdown.parse(body, references)
     html = "\n".join(
         COMMENT.sub("", part.content)
         for token in tokens
         for part in (token, *(token.children or ()))
         if part.type in ("html_block", "html_inline")
     )
-    # Pandoc also reads Markdown within HTML.
-    tokens += markdown.parse(re.sub(r"<[^<>]*>", "", html))
+    # Pandoc also reads Markdown within HTML, except for elements with literal text.
+    text = re.sub(
+        r"<(pre|script|style|textarea)\b.*?(?:</\1\s*>|\Z)",
+        "",
+        html,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    tokens += markdown.parse(re.sub(r"<[^<>]*>", "", text), references)
     images = [
         child.attrs["src"]
         for token in tokens
