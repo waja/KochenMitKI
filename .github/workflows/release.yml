@@ -22,11 +22,11 @@ permissions:
 
 jobs:
   lint-frontmatter:
-    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/lint-frontmatter.yml
   test_pdfs:
     name: "📄 Test PDFs"
     if: github.event_name == 'pull_request'
+    needs: lint-frontmatter
     runs-on: ubuntu-latest
     steps:
       - &checkout
@@ -56,6 +56,7 @@ jobs:
 
   build_pdfs:
     name: "📄 Build PDFs"
+    if: github.event_name != 'pull_request'
     needs: lint-frontmatter
     runs-on: ubuntu-latest
     steps:
