@@ -26,7 +26,8 @@ Run `make help` from the repository root to see the available targets.
 The release workflow prepares the recipes for the PDFs with `prepare_recipe.py`. For pull requests
 it checks the recipes and then runs `python3 tools/test_release_pdfs.py`, which builds real PDFs
 and checks their text. `pdf_filter.lua` rejects local images during the build. The test needs
-Pandoc, XeLaTeX, `pdfinfo` and `pdftotext`, so it is not part of `make check`.
+Pandoc, XeLaTeX, `poppler-utils` and the Python modules PyYAML and markdown-it-py, so it is not
+part of `make check`. The `test_pdfs` job in `release.yml` lists the packages to install.
 
 ### Formatting
 
