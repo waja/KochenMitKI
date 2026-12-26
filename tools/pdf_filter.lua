@@ -13,7 +13,7 @@ end
 -- LaTeX in Markdown is disabled, so this is the way to start a new page.
 local function start_page(div)
   if div.classes:includes("newpage") then
-    return pandoc.RawBlock("latex", "\\newpage")
+    return { pandoc.RawBlock("latex", "\\newpage"), div }
   end
 end
 

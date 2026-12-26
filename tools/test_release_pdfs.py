@@ -136,6 +136,10 @@ header-includes: \AtBeginDocument{\input{geheim.tex}}
 include-before: "`\\input{geheim.tex}`{=latex}"
 title: Fremder Name
 ...
+
+::: newpage
+Neue Seite
+:::
 """
 
 # The variant of Markdown that the release uses.
@@ -446,6 +450,7 @@ class ImageHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):  # pylint: disable=invalid-name
         """Answer a request."""
+        self.server.paths.add(self.path)
         redirect = self.path == "/redirect.png"
         self.send_response(302 if redirect else 200)
         if redirect:
@@ -499,6 +504,7 @@ class UntrustedRecipeTest(unittest.TestCase):
         for text in texts:
             self.assertNotIn(SECRET, text)
             self.assertEqual(text.count("Fremder Name"), 1)
+            self.assertIn("Neue Seite", text)
             # Each command is visible, except for line breaks and ligatures.
             self.assertGreaterEqual(text.count("geheim.tex"), 10)
 
@@ -510,6 +516,7 @@ class UntrustedRecipeTest(unittest.TestCase):
             with http.server.ThreadingHTTPServer(
                 ("127.0.0.1", 0), ImageHandler
             ) as server:
+                server.paths = set()
                 server.target = Path(file.name).as_uri()
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 url = f"http://127.0.0.1:{server.server_port}"
@@ -517,7 +524,12 @@ class UntrustedRecipeTest(unittest.TestCase):
                     with self.subTest(name):
                         text = f"\nText ![Bild]({url}/{name}.png) Text\n"
                         process, _, images = self.build(TOTAL.replace("\nText\n", text))
+                        # A redirect to a file is a broken image and may stop the build.
+                        self.assertIn(f"/{name}.png", server.paths)
                         self.assertEqual(sum(images), expected, process.stderr)
+                        if expected:
+                            self.assertEqual(process.returncode, 0, process.stderr)
+                            self.assertEqual(len(images), 2)
                 server.shutdown()
 
     def test_local_images(self):
