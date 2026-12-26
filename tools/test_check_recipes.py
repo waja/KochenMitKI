@@ -22,7 +22,7 @@ from check_recipes import (
     parse,
     parse_body,
 )
-from prepare_recipe import escape_latex, escape_markdown, is_zero, prepare
+from prepare_recipe import add_info, escape_latex, escape_markdown, is_zero, prepare
 
 sys.path.insert(0, str(ROOT / "bin"))
 make_index = importlib.import_module("make_index")
@@ -390,6 +390,13 @@ class FindRecipesTest(unittest.TestCase):
             self.assertIn(expected, text)
         version = (self.root / "pdf_version.tex").read_text(encoding="utf-8")
         self.assertEqual(version, "\\newcommand{\\recipeversion}{1.0 \\# b}\n")
+
+    def test_nested_title(self):
+        """Values are only added below a title outside of lists and quotes."""
+        meta, info = {"servings": 2}, "\n\n**Portionen:** 2\n\n"
+        for body in ("> # A\n> Text\n", "- # A\n\n  Text\n", "1. # A\n   Text\n"):
+            self.assertEqual(add_info(meta, body), body)
+            self.assertEqual(add_info(meta, f"{body}\n# B\n"), f"{body}\n# B{info}")
 
     def test_zero_times(self):
         """Times of zero are recognized in all spellings, other times are not."""

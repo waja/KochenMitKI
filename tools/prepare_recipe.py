@@ -69,7 +69,13 @@ def add_info(meta, body):
         if value and not is_zero(value)
     )
     for token in MarkdownIt("commonmark").parse(body):
-        if info and token.type == "heading_open" and token.tag == "h1":
+        # Text after a title in a list or quote would split the list or quote.
+        if (
+            info
+            and token.type == "heading_open"
+            and token.tag == "h1"
+            and not token.level
+        ):
             lines = body.split("\n")
             lines[token.map[1] : token.map[1]] = ["", info, ""]
             return "\n".join(lines)
