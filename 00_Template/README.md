@@ -35,7 +35,9 @@ common LaTeX commands that can load files, such as `\includegraphics`, `\input`,
 `\csname`, even in code. Images from the web are allowed.
 
 The PDFs show LaTeX and math in recipes as plain text and are not built with local images, even if
-the check missed them. Images from the web are downloaded during the build.
+the check missed them. Images from the web are downloaded only for a release, so the PDF test of a
+pull request does not find wrong addresses. Use PNG or JPEG files, as a release with an SVG file
+fails.
 
 ## Sections
 

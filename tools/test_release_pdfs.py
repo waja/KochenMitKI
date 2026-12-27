@@ -6,9 +6,11 @@ regardless of the position on the page, the title and the text of the recipe.
 """
 
 import base64
+import errno
 import http.server
 import os
 import re
+import socket
 import subprocess
 import tempfile
 import threading
@@ -154,6 +156,16 @@ FORMAT = "".join(re.findall(r"^from\+?=(\S+)", release_script(), re.MULTILINE))
 PIXEL = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAA"
     "AElFTkSuQmCC"
+)
+
+# An SVG file with a visible text, an external entity and a place for other references.
+SVG = """<!DOCTYPE svg [<!ENTITY datei SYSTEM "{uri}/geheim.txt">]>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xi="http://www.w3.org/2001/XInclude"
+  width="200" height="60"><text y="20">SICHTBAR</text>{reference}</svg>"""
+REFERENCES = (
+    '<image href="{uri}/bild.png" width="9" height="9"/>',
+    '<text y="40"><xi:include href="{uri}/geheim.txt" parse="text"/></text>',
+    '<text y="40">&datei;</text>',
 )
 
 BOTTOM = 45  # points at the bottom of a page that contain only the footer
@@ -465,15 +477,15 @@ class ReleaseTest(unittest.TestCase):
 
 
 class ImageHandler(http.server.BaseHTTPRequestHandler):
-    """Serve an image, or redirect to a local file."""
+    """Serve an image, or redirect to that image or to a local file."""
 
     def do_GET(self):  # pylint: disable=invalid-name
         """Answer a request."""
         self.server.paths.add(self.path)
-        redirect = self.path == "/redirect.png"
+        redirect = self.server.redirects.get(self.path)
         self.send_response(302 if redirect else 200)
         if redirect:
-            self.send_header("Location", self.server.target)
+            self.send_header("Location", redirect)
         self.send_header("Content-Type", "image/png")
         self.end_headers()
         self.wfile.write(b"" if redirect else PIXEL)
@@ -536,12 +548,14 @@ class UntrustedRecipeTest(unittest.TestCase):
                 ("127.0.0.1", 0), ImageHandler
             ) as server:
                 server.paths = set()
-                server.target = Path(file.name).as_uri()
+                target = Path(file.name).as_uri()
+                server.redirects = {"/moved.png": "/image.png", "/redirect.png": target}
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 url = f"http://127.0.0.1:{server.server_port}"
                 for name, attributes, expected in (
                     ("image", "", 2),
                     ("image", ATTRIBUTES, 2),
+                    ("moved", "", 2),
                     ("redirect", "", 0),
                 ):
                     with self.subTest(name, attributes=attributes):
@@ -556,7 +570,51 @@ class UntrustedRecipeTest(unittest.TestCase):
                             self.assertEqual(process.returncode, 0, process.stderr)
                             self.assertEqual(len(images), 2)
                             self.assertNotIn("FREMD", "".join(texts))
+                        else:
+                            # Pandoc reports the target that it rejects. Before version
+                            # 3.2, it uses the empty answer instead, without the target.
+                            self.assertRegex(
+                                process.stderr,
+                                rf"(?s)Could not fetch resource {url}/{name}\.png.*{target}"
+                                "|Unable to load picture",
+                            )
                 server.shutdown()
+
+    def test_svg_images(self):
+        """SVG images cannot contain local files, with or without a converter."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "geheim.txt").write_text(SECRET, encoding="utf-8")
+            (root / "bild.png").write_bytes(PIXEL)
+            for reference in REFERENCES:
+                with self.subTest(reference):
+                    reference = reference.replace("{uri}", root.as_uri())
+                    svg = SVG.format(uri=root.as_uri(), reference=reference)
+                    data = base64.b64encode(svg.encode()).decode()
+                    text = f"\n![Bild](data:image/svg+xml;base64,{data})\n"
+                    process, texts, images = self.build(TOTAL.replace("\nText\n", text))
+                    self.assertNotIn(SECRET, "".join(texts))
+                    self.assertEqual(sum(images), 0)
+                    if process.returncode:
+                        self.assertIn("Could not convert image", process.stderr)
+                    else:
+                        self.assertEqual(len(texts), 2)
+                        for text in texts:
+                            self.assertIn("SICHTBAR", text)
+
+    @unittest.skipUnless(os.environ.get("CI"), "only pull requests have no network")
+    def test_network(self):
+        """Other hosts are unreachable, which does not stop the build."""
+        address = "192.0.2.1"  # reserved for documentation
+        with socket.socket() as client:
+            client.settimeout(5)
+            self.assertEqual(client.connect_ex((address, 80)), errno.ENETUNREACH)
+        text = f"\n![Ersatztext](http://{address}/bild.png)\n"
+        process, texts, images = self.build(TOTAL.replace("\nText\n", text))
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(images, [0, 0])
+        for text in texts:
+            self.assertIn("Ersatztext", text)
 
     def test_local_images(self):
         """Neither PDF is built with a local image, however it is written."""

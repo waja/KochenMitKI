@@ -49,11 +49,26 @@ jobs:
             texlive-latex-extra \
             texlive-xetex
 
-      - name: Install pdftotext
-        run: sudo apt-get install -y poppler-utils
+      - name: Show the programs that build PDFs and convert images
+        run: |
+          pandoc --version
+          xelatex --version
+          command -v rsvg-convert inkscape gs convert magick || true
 
-      - name: Build and check the PDFs
-        run: python3 tools/test_release_pdfs.py
+      # The release has no converter for SVG files, but this is the more dangerous case.
+      - name: Install pdftotext and the SVG converter of Pandoc
+        run: sudo apt-get install -y librsvg2-bin poppler-utils
+
+      # Recipes in pull requests are untrusted and can contain images from the web. Only the
+      # loopback interface is available here, so Pandoc and any program that it runs cannot
+      # reach other hosts. The release downloads the images.
+      - name: Build and check the PDFs without network access
+        run: |
+          sudo --preserve-env=CI,HOME unshare --net sh -ec '
+            ip link set lo up
+            exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups \
+              --no-new-privs python3 tools/test_release_pdfs.py
+          '
 
   publish_release:
     name: "📢 Publish Release"

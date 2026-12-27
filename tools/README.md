@@ -29,6 +29,11 @@ and checks their text. `pdf_filter.lua` rejects local images during the build. T
 Pandoc, XeLaTeX, `poppler-utils` and the Python modules PyYAML and markdown-it-py, so it is not
 part of `make check`. The `test_pdfs` job in `release.yml` lists the packages to install.
 
+For pull requests, the test runs without network access. Recipes that are not merged yet therefore
+cannot send requests from the runner, and their images from the web are replaced by the
+description. This protects against the content of recipes, not against pull requests that change
+the workflow or the tools. The release for a tag has network access and downloads the images.
+
 ### Formatting
 
 - `make format` – Format all files with Prettier

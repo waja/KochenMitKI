@@ -84,6 +84,20 @@ class WorkflowTest(unittest.TestCase):
             checkout = workflow["jobs"][name]["steps"][0]
             self.assertIs(checkout["with"]["persist-credentials"], False)
 
+    def test_network(self):
+        """Pull requests build PDFs without a network, releases download images."""
+        jobs = yaml.safe_load(
+            (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        )["jobs"]
+        scripts = [step.get("run", "") for step in jobs["test_pdfs"]["steps"]]
+        builds = [script for script in scripts if "test_release_pdfs" in script]
+        self.assertEqual(len(builds), 1)
+        self.assertRegex(
+            builds[0],
+            r"(?s)^sudo \S+ unshare --net .*--no-new-privs python3 tools/test_release_pdfs",
+        )
+        self.assertNotIn("unshare", release_script())
+
 
 class ParseBodyTest(unittest.TestCase):
     """Only headings that are rendered as such are counted."""
