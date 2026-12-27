@@ -571,8 +571,8 @@ class UntrustedRecipeTest(unittest.TestCase):
                             self.assertEqual(len(images), 2)
                             self.assertNotIn("FREMD", "".join(texts))
                         else:
-                            # Pandoc reports the target that it rejects. Before version
-                            # 3.2, it uses the empty answer instead, without the target.
+                            # Pandoc reports the target that it rejects. Version 3.1 of
+                            # Ubuntu 24.04 uses the empty answer as an image instead.
                             self.assertRegex(
                                 process.stderr,
                                 rf"(?s)Could not fetch resource {url}/{name}\.png.*{target}"
