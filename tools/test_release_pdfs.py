@@ -7,6 +7,7 @@ regardless of the position on the page, the title and the text of the recipe.
 
 import base64
 import errno
+import hashlib
 import http.server
 import os
 import re
@@ -570,13 +571,20 @@ class UntrustedRecipeTest(unittest.TestCase):
                             self.assertEqual(process.returncode, 0, process.stderr)
                             self.assertEqual(len(images), 2)
                             self.assertNotIn("FREMD", "".join(texts))
+                        elif process.returncode:
+                            # Pandoc 3.1 and 3.7 do not follow the redirect, but use its
+                            # empty answer as the image, which is named after its hash.
+                            empty = hashlib.sha1(b"").hexdigest()
+                            self.assertRegex(
+                                process.stderr.replace("\n", ""),
+                                rf"Unable to load picture.*/{empty}\.png",
+                            )
                         else:
-                            # Pandoc reports the target that it rejects. Version 3.1 of
-                            # Ubuntu 24.04 uses the empty answer as an image instead.
+                            # Pandoc 3.9 omits the image and reports the target.
+                            self.assertEqual(len(images), 2)
                             self.assertRegex(
                                 process.stderr,
-                                rf"(?s)Could not fetch resource {url}/{name}\.png.*{target}"
-                                "|Unable to load picture",
+                                rf"(?s)Could not fetch resource {url}/{name}\.png.*{target}",
                             )
                 server.shutdown()
 
