@@ -264,7 +264,7 @@ def frontmatter_values(text):
 def unused_markers(texts):
     """Return two words that appear in none of the texts, however they are formatted."""
     shown = [*map(visible, texts), *map(frontmatter_values, texts)]
-    taken = re.sub(r"[\W_]", "", "".join([*texts, *shown]))
+    taken = re.sub(r"[\W_]", "", normalize("".join([*texts, *shown])))
     start, end = "TITELANFANG", "TITELENDE"
     while start in taken or end in taken:
         start, end = f"{start}X", f"{end}X"
@@ -322,10 +322,12 @@ class PatternTest(unittest.TestCase):
             self.assertEqual(unused_markers([text]), ("TITELANFANGX", "TITELENDEX"))
 
     def test_unused_markers_yaml(self):
-        """Markers differ from values that YAML decodes."""
-        text = '---\nservings: "\\x54ITELENDE"\n---\n\n# Text\n'
-        self.assertNotIn("TITELENDE", text)
-        self.assertEqual(unused_markers([text]), ("TITELANFANGX", "TITELENDEX"))
+        """Markers differ from values that YAML decodes or that PDFs normalize."""
+        for letter in ("\\x54", "\\uFF34", "\uff34"):
+            with self.subTest(letter):
+                text = f'---\nservings: "{letter}ITELENDE"\n---\n\n# Text\n'
+                self.assertNotIn("TITELENDE", text)
+                self.assertEqual(unused_markers([text]), ("TITELANFANGX", "TITELENDEX"))
 
     def test_list_numbers(self):
         """A file name or title does not become a list, even if it looks like one."""
