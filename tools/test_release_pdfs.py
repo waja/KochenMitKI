@@ -540,6 +540,36 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("[Bild][datei]", self.combined)
 
 
+class FileNameTest(unittest.TestCase):
+    """The collection cannot replace the PDF of a recipe."""
+
+    def test_collision(self):
+        """A recipe named like the collection stops the release before any PDF."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "tools").symlink_to(ROOT / "tools")
+            for name in ("01_Test/suppe.md", "02_Test/KochenMitKI_v1-0.md"):
+                (root / name).parent.mkdir()
+                (root / name).write_text(TOTAL, encoding="utf-8")
+            pdf = root / "dist/KochenMitKI_v1-0.pdf"
+            pdf.parent.mkdir()
+            pdf.write_bytes(b"existing PDF")
+            process = subprocess.run(
+                ["bash", "-c", release_script()],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                text=True,
+                env={**os.environ, "GITHUB_REF_NAME": "v1/0"},
+            )
+            self.assertEqual(process.returncode, 1, process.stderr)
+            self.assertRegex(
+                process.stderr, r"02_Test/KochenMitKI_v1-0\.md .* the tag v1/0 "
+            )
+            self.assertEqual(list(pdf.parent.iterdir()), [pdf])
+            self.assertEqual(pdf.read_bytes(), b"existing PDF")
+
+
 class ImageHandler(http.server.BaseHTTPRequestHandler):
     """Serve an image, or redirect to that image or to a local file."""
 

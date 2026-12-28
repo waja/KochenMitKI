@@ -103,6 +103,18 @@ jobs:
             exit 1
           fi
 
+          RELEASE_TAG="${GITHUB_REF_NAME:-manual}"
+          RELEASE_TAG_SAFE="${RELEASE_TAG//\//-}"
+
+          # The combined PDF must not overwrite the PDF of a recipe.
+          while IFS= read -r -d '' file; do
+            if [[ "${file##*/}" == "KochenMitKI_${RELEASE_TAG_SAFE}.md" ]]; then
+              echo "The PDF of ${file} would have the same name as the combined PDF" \
+                "of the tag ${RELEASE_TAG} – aborting. Rename the recipe or the tag." >&2
+              exit 1
+            fi
+          done < recipe_list.txt
+
           # Align tables with the text instead of centering them. Pandoc loads
           # longtable only for documents that contain a table.
           cat > pdf_header.tex <<'EOF'
@@ -162,8 +174,6 @@ jobs:
           done < recipe_list.txt
 
           # Build combined PDF with cover page
-          RELEASE_TAG="${GITHUB_REF_NAME:-manual}"
-          RELEASE_TAG_SAFE="${RELEASE_TAG//\//-}"
           {
             echo "Included recipe versions:"
             echo ""
