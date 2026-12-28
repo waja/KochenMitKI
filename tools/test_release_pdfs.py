@@ -20,9 +20,10 @@ import unicodedata
 import unittest
 from pathlib import Path
 
+import yaml
 from check_recipes import ROOT, check_local_files, find_recipes, parse, read_recipe
 from markdown_it import MarkdownIt
-from prepare_recipe import INFO, is_zero, plain
+from prepare_recipe import INFO, escape_markdown, is_zero, plain
 from test_check_recipes import release_script
 
 # Values with quotes, comments, line breaks and LaTeX or Markdown syntax.
@@ -254,9 +255,16 @@ def visible(markdown):
     return "\n".join(line for line in lines if line.strip())
 
 
+def frontmatter_values(text):
+    """Return the decoded frontmatter values of a recipe."""
+    match = re.match(r"---\n(.*?\n)---\n", text, re.DOTALL)
+    return " ".join(map(plain, yaml.safe_load(match[1]).values())) if match else ""
+
+
 def unused_markers(texts):
     """Return two words that appear in none of the texts, however they are formatted."""
-    taken = re.sub(r"[\W_]", "", "".join([*texts, *map(visible, texts)]))
+    shown = [*map(visible, texts), *map(frontmatter_values, texts)]
+    taken = re.sub(r"[\W_]", "", "".join([*texts, *shown]))
     start, end = "TITELANFANG", "TITELENDE"
     while start in taken or end in taken:
         start, end = f"{start}X", f"{end}X"
@@ -312,6 +320,32 @@ class PatternTest(unittest.TestCase):
         self.assertEqual(unused_markers(["Text"]), ("TITELANFANG", "TITELENDE"))
         for text in ("TITELANFANG0X", "TITELEN**DE**", "TITELEND&#69;"):
             self.assertEqual(unused_markers([text]), ("TITELANFANGX", "TITELENDEX"))
+
+    def test_unused_markers_yaml(self):
+        """Markers differ from values that YAML decodes."""
+        text = '---\nservings: "\\x54ITELENDE"\n---\n\n# Text\n'
+        self.assertNotIn("TITELENDE", text)
+        self.assertEqual(unused_markers([text]), ("TITELANFANGX", "TITELENDEX"))
+
+    def test_list_numbers(self):
+        """A file name or title does not become a list, even if it looks like one."""
+        for text in (
+            "1. Suppe",
+            "10.",
+            "a. Suppe",
+            "IV. Suppe",
+            "1) Suppe",
+            "#. Suppe",
+        ):
+            with self.subTest(text):
+                process = subprocess.run(
+                    ["pandoc", f"--from={FORMAT}", "--to=html"],
+                    input=f"- {escape_markdown(text)}",
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(process.stdout, f"<ul>\n<li>{text}</li>\n</ul>\n")
 
     def test_footer(self):
         """The version is complete and separate from the page number."""

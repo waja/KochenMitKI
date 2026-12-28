@@ -51,8 +51,11 @@ def is_zero(value):
 
 
 def escape_markdown(text):
-    """Escape all ASCII punctuation, but dots only where they form an ellipsis."""
-    return re.sub(r"[!-\-/:-@\[-`{-~]|\.(?=\.)", r"\\\g<0>", text)
+    """Escape all ASCII punctuation, but dots only in an ellipsis or a list number."""
+    text = re.sub(r"[!-\-/:-@\[-`{-~]|\.(?=\.)", r"\\\g<0>", text)
+    # Pandoc also reads single letters and Roman numerals as list numbers.
+    number = r"\d+|[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+"
+    return re.sub(rf"\A({number})\.(?=\s|\Z)", r"\1\.", text)
 
 
 def escape_latex(text):
