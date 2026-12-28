@@ -11,6 +11,7 @@ import hashlib
 import http.server
 import os
 import re
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -159,15 +160,33 @@ PIXEL = base64.b64decode(
     "AElFTkSuQmCC"
 )
 
-# An SVG file with a visible text, an external entity and a place for other references.
-SVG = """<!DOCTYPE svg [<!ENTITY datei SYSTEM "{uri}/geheim.txt">]>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xi="http://www.w3.org/2001/XInclude"
-  width="200" height="60"><text y="20">SICHTBAR</text>{reference}</svg>"""
-REFERENCES = (
-    '<image href="{uri}/bild.png" width="9" height="9"/>',
-    '<text y="40"><xi:include href="{uri}/geheim.txt" parse="text"/></text>',
-    '<text y="40">&datei;</text>',
+# An SVG file with a visible text. The converter of Pandoc is rsvg-convert.
+SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="200" height="160"
+  xmlns:xi="http://www.w3.org/2001/XInclude"><text y="20">SICHTBAR</text>{}</svg>"""
+# Files that an SVG file could refer to, and all references that rsvg-convert supports.
+SVG_FILES = {
+    "geheim.txt": SECRET.encode(),
+    "geheim.png": PIXEL,
+    "geheim.svg": SVG.format(f'<text id="a" y="40">{SECRET}</text>').encode(),
+    "geheim.css": b".geheim { display: inline }",
+}
+SVG_REFERENCES = (
+    '<image href="{path}geheim.png" width="9" height="9"/>',
+    '<image href="{path}geheim.svg" width="99" height="60"/>',
+    '<use href="{path}geheim.svg#a"/>',
+    (
+        '<filter id="{id}"><feImage href="{path}geheim.png"/></filter>'
+        '<rect width="9" height="9" filter="url(#{id})"/>'
+    ),
+    '<text y="40"><xi:include href="{path}geheim.txt" parse="text"/></text>',
+    (
+        '<style>@import url("{path}geheim.css");</style>'
+        f'<text y="40" class="geheim" display="none">{SECRET}</text>'
+    ),
 )
+
+# Pull requests must not skip the tests with the converter.
+CONVERTER = os.environ.get("CI") or shutil.which("rsvg-convert")
 
 BOTTOM = 45  # points at the bottom of a page that contain only the footer
 
@@ -212,6 +231,14 @@ def pdf_pages(path, footer=False):
         "\n".join(" ".join(line.split()) for line in page.split("\n") if line.strip())
         for page in normalize(result.stdout).split("\f")[:-1]
     ]
+
+
+def count_images(path):
+    """Return the number of images in a PDF."""
+    process = subprocess.run(
+        ["pdfimages", "-list", str(path)], check=True, capture_output=True
+    )
+    return process.stdout.count(b"\n") - 2
 
 
 def visible(markdown):
@@ -519,13 +546,7 @@ class UntrustedRecipeTest(unittest.TestCase):
                 },
             )
             paths = sorted((root / "dist").iterdir())
-            images = [
-                subprocess.run(
-                    ["pdfimages", "-list", str(path)], check=True, capture_output=True
-                ).stdout.count(b"\n")
-                - 2
-                for path in paths
-            ]
+            images = [count_images(path) for path in paths]
             return process, ["\n".join(pdf_pages(path)) for path in paths], images
 
     def test_latex(self):
@@ -588,27 +609,76 @@ class UntrustedRecipeTest(unittest.TestCase):
                             )
                 server.shutdown()
 
+    def build_svg(self, svg):
+        """Build the PDFs of a recipe with an SVG image."""
+        data = base64.b64encode(svg.encode()).decode()
+        text = f"\n![Bild](data:image/svg+xml;base64,{data})\n"
+        return self.build(TOTAL.replace("\nText\n", text))
+
+    @unittest.skipUnless(CONVERTER, "rsvg-convert is not installed")
     def test_svg_images(self):
-        """SVG images cannot contain local files, with or without a converter."""
+        """SVG images are visible with everything that they contain themselves."""
+        image = base64.b64encode(PIXEL).decode()
+        svg = '<!DOCTYPE svg [<!ENTITY text "INTERN">]>' + SVG.format(
+            f'<image href="data:image/png;base64,{image}" width="9" height="9"/>'
+            '<text y="40">&text;</text>'
+        )
+        process, texts, images = self.build_svg(svg)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(images, [1, 1])
+        for text in texts:
+            self.assertIn("SICHTBAR", text)
+            self.assertIn("INTERN", text)
+
+    @unittest.skipUnless(CONVERTER, "rsvg-convert is not installed")
+    def test_svg_references(self):
+        """SVG images are visible, but without the local files that they refer to."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            (root / "geheim.txt").write_text(SECRET, encoding="utf-8")
-            (root / "bild.png").write_bytes(PIXEL)
-            for reference in REFERENCES:
+            for name, content in SVG_FILES.items():
+                (root / name).write_bytes(content)
+            # The converter allows files next to the SVG file. This shows that each
+            # reference works and that the PDF would reveal the file.
+            for reference in SVG_REFERENCES:
                 with self.subTest(reference):
-                    reference = reference.replace("{uri}", root.as_uri())
-                    svg = SVG.format(uri=root.as_uri(), reference=reference)
-                    data = base64.b64encode(svg.encode()).decode()
-                    text = f"\n![Bild](data:image/svg+xml;base64,{data})\n"
-                    process, texts, images = self.build(TOTAL.replace("\nText\n", text))
-                    self.assertNotIn(SECRET, "".join(texts))
-                    self.assertEqual(sum(images), 0)
-                    if process.returncode:
-                        self.assertIn("Could not convert image", process.stderr)
-                    else:
-                        self.assertEqual(len(texts), 2)
-                        for text in texts:
-                            self.assertIn("SICHTBAR", text)
+                    svg = SVG.format(reference.format(path="", id="a"))
+                    (root / "bild.svg").write_text(svg, encoding="utf-8")
+                    subprocess.run(
+                        ["rsvg-convert", "-f", "pdf", "-o", "bild.pdf", "bild.svg"],
+                        cwd=root,
+                        check=True,
+                    )
+                    text = "\n".join(pdf_pages(root / "bild.pdf"))
+                    self.assertIn("SICHTBAR", text)
+                    self.assertTrue(SECRET in text or count_images(root / "bild.pdf"))
+            # Pandoc converts a copy in its own temporary directory.
+            paths = (f"{root.as_uri()}/", f"{root}/", f"../{root.name}/")
+            svg = SVG.format(
+                "".join(
+                    reference.format(path=path, id=f"a{number}")
+                    for number, path in enumerate(paths)
+                    for reference in SVG_REFERENCES
+                )
+            )
+            process, texts, images = self.build_svg(svg)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(images, [0, 0])
+        for text in texts:
+            self.assertIn("SICHTBAR", text)
+            self.assertNotIn(SECRET, text)
+
+    @unittest.skipUnless(CONVERTER, "rsvg-convert is not installed")
+    def test_svg_entities(self):
+        """The converter does not load external entities and rejects their use."""
+        with tempfile.NamedTemporaryFile(suffix=".txt") as file:
+            file.write(SECRET.encode())
+            file.flush()
+            entity = f'<!ENTITY datei SYSTEM "{Path(file.name).as_uri()}">'
+            svg = SVG.format('<text y="40">&datei;</text>')
+            process, texts, _ = self.build_svg(f"<!DOCTYPE svg [{entity}]>{svg}")
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn("Entity 'datei' not defined", process.stderr)
+        self.assertEqual(texts, [])
 
     @unittest.skipUnless(os.environ.get("CI"), "only pull requests have no network")
     def test_network(self):
