@@ -29,6 +29,9 @@ EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 
 # As in CommonMark, an unclosed comment runs to the end of the file.
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+# The values of attributes can contain ">" and the start of a comment.
+TAG = r"</?[a-z](?:\"[^\"]*\"|'[^']*'|[^\"'>])*>"
+COMMENT_OR_TAG = re.compile(rf"{COMMENT.pattern}|({TAG})", re.DOTALL | re.IGNORECASE)
 
 # Such as \input, \includegraphics, \lstinputlisting and \InputIfFileExists. \csname can
 # build any of these names. TeX has more ways to hide a command, so this list only
@@ -163,7 +166,9 @@ def find_images(body):
     markdown = MarkdownIt("commonmark")
     # Unlike CommonMark, Pandoc accepts "file:" and spaces in the path of an image.
     markdown.validateLink = lambda url: True
-    path = r"(?:[^()<>\"'\n]|(?<=\S)[\"']|\n(?![ \t]*\n)|\([^()<>\"'\n]*\))+"
+    # A path ends before an empty line and before the start or end of a code block.
+    newline = r"\n(?![ \t]*(?:\n|```|~~~))"
+    path = rf"(?:[^()<>\"'\n]|(?<=\S)[\"']|{newline}|\([^()<>\"'\n]*\))+"
     for pattern in (rf"(\]\()({path})", r"^( {0,3}\[[^]\n]+\]:)([^<>\"'\n]+)"):
         body = re.sub(
             pattern,
@@ -182,7 +187,7 @@ def find_images(body):
     references = {}
     tokens = markdown.parse(body, references)
     html = "\n".join(
-        COMMENT.sub("", part.content)
+        COMMENT_OR_TAG.sub(r"\1", part.content)
         for token in tokens
         for part in (token, *(token.children or ()))
         if part.type in ("html_block", "html_inline")
@@ -194,7 +199,8 @@ def find_images(body):
         html,
         flags=re.DOTALL | re.IGNORECASE,
     )
-    tokens += markdown.parse(re.sub(r"<[^<>]*>", "", text), references)
+    text = re.sub(rf"{TAG}|<[^<>]*>", "", text, flags=re.IGNORECASE)
+    tokens += markdown.parse(text, references)
     images = [
         child.attrs["src"]
         for token in tokens

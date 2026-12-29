@@ -219,6 +219,8 @@ class CheckLocalFilesTest(unittest.TestCase):
             "Text[^1]\n\n[^1]:\n\n    ![Bild](a.png)",
             "Text[^1]\n\n[^1]: Text\n\n    ![Bild](a.png)",
             "Text[^1]\n\n> [^1]: ![Bild](a.png)",
+            '<div title="<!--">![Bild](a.png)</div>',
+            "<div title='<!-- > -->'><img src='a.png'></div>",
         ):
             with self.subTest(body):
                 self.assertEqual(len(check_local_files(f"# A\n\n{body}\n")), 1)
@@ -265,6 +267,8 @@ class CheckLocalFilesTest(unittest.TestCase):
             "[Rezept](a.md)",
             "`![Bild](a.png)`",
             "```\n![Bild](a.png)\n```",
+            "```\n![Bild](a\n```\n\n```\n![Bild](a.png)\n```",
+            "- ~~~\n  ![Bild](a\n  ~~~\n\n  ~~~\n  ![Bild](a.png)\n  ~~~",
             "Text[^1]\n\n[^1]:\n        ![Bild](a.png)",
             "Text[^1]\n\n[^1]: Text\n\n        ![Bild](a.png)",
             "<!-- ![Bild](a.png) -->",
@@ -272,6 +276,7 @@ class CheckLocalFilesTest(unittest.TestCase):
             "`![Bild](mein bild.png)` und `<img src='a.png'>`",
             r"\![Bild](mein bild.png) und \<img src='a.png'>",
             "<pre>![Bild](a.png)</pre>",
+            '<div title="<!--">Text</div> <!-- ![Bild](a.png) -->',
             "<textarea>\n![Bild](a.png)\n</textarea>",
             "![Bild][a]\n\n[a]: https://example.org/mein bild.png",
             "Text &lt;img src='a.png'&gt; und &#33;[Bild](a.png)",
