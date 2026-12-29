@@ -272,8 +272,20 @@ def unused_markers(texts):
 
 
 def words(text):
-    """Return a pattern for Markdown text, whose punctuation may differ in PDFs."""
-    return r"[\W_]*".join(re.sub(r"[\W_]", "", text))
+    """Return a pattern for Markdown text, whose punctuation may differ in PDFs.
+
+    Only the separators within numbers, such as "1,5" and "2–3", must be the same.
+    """
+    separators = ".,:/⁄–—-"
+    other = rf"(?:_|[^\w{separators}])*"
+    pattern = ""
+    for char, gap, following in re.findall(r"([^\W_])([\W_]*)(?=(.?))", text):
+        if char.isdecimal() and following.isdecimal():
+            found = [re.escape(sign) for sign in gap if sign in separators]
+            pattern += other.join([char, *found, ""])
+        else:
+            pattern += rf"{char}[\W_]*"
+    return pattern
 
 
 def literal(text):
@@ -385,6 +397,24 @@ class PatternTest(unittest.TestCase):
             ("Gesamt: 0,5 Stunden", "Suppe\nGesamt: 05 Stunden"),
         ):
             self.assertNotRegex(text, rf"\A{title_pattern('Suppe', info)}\Z")
+
+    def test_title_numbers(self):
+        """Separators within numbers are part of the title, but line breaks are not."""
+        for title, text in (
+            ("Suppe 1,5 Liter", "Suppe 1,5\nLiter"),
+            ("Suppe 2–3 Portionen", "Suppe 2–\n3 Portionen"),
+            ("Suppe 2 – 3", "Suppe 2 –\n3"),
+            ("Suppe 15", "Suppe 15"),
+            ("„Suppe“ 1, 2", '"Suppe" 1, 2'),
+        ):
+            self.assertRegex(text, rf"\A{title_pattern(title, '')}\Z")
+        for title, text in (
+            ("Suppe 1,5 Liter", "Suppe 15 Liter"),
+            ("Suppe 1,5 Liter", "Suppe 1.5 Liter"),
+            ("Suppe 15 Liter", "Suppe 1,5 Liter"),
+            ("Suppe 2–3 Portionen", "Suppe 23 Portionen"),
+        ):
+            self.assertNotRegex(text, rf"\A{title_pattern(title, '')}\Z")
 
 
 class ReleaseTest(unittest.TestCase):
