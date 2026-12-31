@@ -323,9 +323,12 @@ def words(text):
         if char.isdecimal() and following.isdecimal():
             found = [re.escape(sign) for sign in gap if sign in separators]
             pattern += other.join([char, *found, ""])
+        elif char.isdecimal():
+            pattern += rf"{char}(?!\d|[.,]\d)[\W_]*"
         else:
             pattern += rf"{char}[\W_]*"
-    return pattern
+    # The number at the start can also be the end of a longer one.
+    return rf"(?<!\d)(?<!\d[.,]){pattern}" if pattern[:1].isdecimal() else pattern
 
 
 def missing_lines(shown, text):
@@ -424,7 +427,12 @@ class PatternTest(unittest.TestCase):
         )
         table = visible("| A | B |\n|---|---|\n| rote Karotte | 1 kg |\n")
         self.assertEqual(missing_lines(table, "A B\nrote 1\nKarotte kg"), [])
-        self.assertEqual(len(missing_lines(table, "A B\nrote 1\nkg")), 1)
+        for text in (
+            "rote 1\nkg",
+            *(f"rote {n}\nKarotte kg" for n in ("10", "1,5", "21")),
+        ):
+            self.assertEqual(len(missing_lines(table, f"A B\n{text}")), 1, text)
+        self.assertEqual(missing_lines("5 kg\n10", "0,5 kg\n100"), ["5 kg", "10"])
 
     def test_footer(self):
         """The version is complete and separate from the page number."""

@@ -177,7 +177,10 @@ def find_images(body):
     # A path ends before an empty line and before the start or end of a code block.
     newline = r"\n(?![ \t]*(?:\n|```|~~~))"
     path = rf"(?:[^()<>\"'\n]|(?<=\S)[\"']|{newline}|\([^()<>\"'\n]*\))+"
-    for pattern in (rf"(\]\()({path})", r"^( {0,3}\[[^]\n]+\]:)([^<>\"'\n]+)"):
+    # Definitions can also be in quotes and lists.
+    block = r"(?:[ \t]*(?:>|(?:[*+-]|\d+[.)])[ \t]))*[ \t]*"
+    definition = rf"^({block}\[[^]\n]+\]:)([^<>\"'\n]+)"
+    for pattern in (rf"(\]\()({path})", definition):
         body = re.sub(
             pattern,
             lambda match: match[1] + re.sub(r"(?<=\S)\s+(?=\S)", "%20", match[2]),
