@@ -22,9 +22,13 @@ end
 
 -- LaTeX in Markdown is disabled, so this is the way to start a new page.
 local function start_page(div)
-  if div.classes:includes("newpage") then
+  local newpage = div.classes:includes("newpage")
+  -- Pandoc writes bibliographies as LaTeX code, including the attribute "entry-spacing".
+  div.attr = pandoc.Attr()
+  if newpage then
     return { pandoc.RawBlock("latex", "\\newpage"), div }
   end
+  return div
 end
 
 return { { Image = check_image, Figure = clean_figure, Div = start_page } }

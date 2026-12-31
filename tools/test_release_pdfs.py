@@ -114,7 +114,7 @@ MARKERS = TOTAL.replace("\nText\n", "\nTITELANFANG0X Text TITELEN**DE**0X\n")
 # Text before the title and in the table of contents that looks like the overview.
 OVERVIEW = "Included recipe versions:"
 INTRODUCTION = TOTAL.replace("\n# ", f"\n{OVERVIEW}\n\n# ").replace(
-    "\nText\n", f"\nText\n\n## {OVERVIEW}\n"
+    "\nText\n", f"\nText\n\n## {OVERVIEW}\n\nText\n"
 )
 
 SPECIAL_INFO = r"Portionen: 2 # *große* \textbf{Teller} · Vorbereitung: 15 Minuten"
@@ -150,6 +150,8 @@ title: Fremder Name
 ::: newpage
 Neue Seite
 :::
+
+<div id="refs" entry-spacing="]}\input{geheim.tex}{">Abstand</div>
 """
 
 # The variant of Markdown that the release uses.
@@ -477,7 +479,9 @@ class ReleaseTest(unittest.TestCase):
             },
         )
         paths = {path.stem: path for path in (root / "dist").iterdir()}
-        cls.combined = "\n".join(pdf_pages(paths.pop(combined)))
+        cls.pages = pdf_pages(paths.pop(combined))
+        cls.combined = "\n".join(cls.pages)
+        cls.collection = combined.replace("_", " – Collection ")
         cls.texts = {stem: "\n".join(pdf_pages(path)) for stem, path in paths.items()}
         cls.footers = {stem: pdf_pages(path, True) for stem, path in paths.items()}
         files = (root / "recipe_list.txt").read_text(encoding="utf-8").split("\0")
@@ -501,6 +505,33 @@ class ReleaseTest(unittest.TestCase):
         """The recipes in the collection have the same order as in the overview."""
         starts = [self.markers[stem][0] for stem in self.order]
         self.assertEqual(re.findall("|".join(starts), self.combined), starts)
+
+    def test_new_pages(self):
+        """Every recipe in the collection starts on a new page."""
+        starts = "|".join(start for start, _ in self.markers.values())
+        for page in self.pages:
+            self.assertLessEqual(len(re.findall(starts, page)), 1, page)
+
+    def test_sections(self):
+        """Both PDFs contain all sections of a recipe, and the last one has content."""
+        starts = "|".join(start for start, _ in self.markers.values())
+        for stem in self.order:
+            sections = [name for name, _ in self.recipes[stem][2]]
+            for text in (self.texts[stem], self.combined):
+                with self.subTest(stem, combined=text is self.combined):
+                    # The next recipe or the end of the PDF follows.
+                    text = re.split(starts, text.split(self.markers[stem][1])[1])[0]
+                    for name in sections:
+                        match = re.search(rf"(?m)^[\W_]*{words(name)}$", text)
+                        self.assertTrue(match, f"no section {name!r}")
+                        text = text[match.end() :]
+                    self.assertRegex(text, r"\w")
+
+    def test_front_pages(self):
+        """The collection has a title, and single PDFs a table of contents."""
+        self.assertRegex(self.pages[0], rf"\A{literal(self.collection)}\s20\d\d-")
+        # This also shows that Pandoc knows the language.
+        self.assertIn("Inhaltsverzeichnis", self.texts[self.special])
 
     def test_values(self):
         """Both PDFs show exactly the nonempty and nonzero values below the title."""
