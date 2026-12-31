@@ -23,6 +23,18 @@ Run `make help` from the repository root to see the available targets.
 - `make check-recipes` – Check recipes against the [recipe template](../00_Template/README.md),
   after running the tests of the check itself
 
+The release workflow prepares the recipes for the PDFs with `prepare_recipe.py`. For pull requests
+it checks the recipes and then runs `python3 tools/test_release_pdfs.py`, which builds real PDFs
+and checks their text. `pdf_filter.lua` rejects local images during the build. The test needs
+Pandoc, XeLaTeX, `poppler-utils` and the Python modules PyYAML and markdown-it-py, so it is not
+part of `make check`. Without `rsvg-convert`, it skips SVG images outside of pull requests. The
+`test_pdfs` job in `release.yml` lists the packages to install.
+
+For pull requests, the test runs without network access. Recipes that are not merged yet therefore
+cannot send requests from the runner, and their images from the web are replaced by the
+description. This protects against the content of recipes, not against pull requests that change
+the workflow or the tools. The release for a tag has network access and downloads the images.
+
 ### Formatting
 
 - `make format` – Format all files with Prettier
