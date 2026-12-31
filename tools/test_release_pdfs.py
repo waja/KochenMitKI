@@ -6,6 +6,7 @@ the title with the values below it, regardless of the position on the page, the 
 and the text of the recipe.
 """
 
+# pylint: disable=too-many-lines
 import base64
 import errno
 import hashlib
@@ -72,7 +73,10 @@ ALL_TIMES = (
     .replace("00 Minuten", "20 Minuten")
     # A table whose cells are wrapped.
     .replace(
-        "\nText\n", f"\n| A | B |\n|---|---|\n|{15 * ' Karotte'} |{15 * ' Kilo'} |\n"
+        "\nText\n",
+        f"\n| A | B |\n|---|---|\n|{15 * ' Karotte'} |{15 * ' Kilo'} |\n"
+        # It continues on the next page.
+        + "".join(f"| Zutat {number} | {number + 1} g |\n" for number in range(60)),
     )
 )
 
@@ -193,14 +197,51 @@ Text
 """
 
 # PDFs show the caption of a figure. The text of another image only appears if Pandoc
-# cannot load the image.
+# cannot load the image, so it has marks. The cells and rows of tables have marks too.
 IMAGE_MARK = "\ufffc"
-IMAGE_FILTER = f"""
-return {{ {{
-  traverse = "topdown",
-  Figure = function(figure) return figure.caption.long, false end,
-  Image = function() return pandoc.Str("{IMAGE_MARK}") end,
-}} }}
+ROW_MARK = "\u241e"
+CELL_MARK = "\u241f"
+MARK_FILTER = f"""
+local function mark_image(image)
+  local content = image.caption
+  content:insert(1, pandoc.Str("{IMAGE_MARK}"))
+  content:insert(pandoc.Str("{IMAGE_MARK}"))
+  return content, false
+end
+
+-- Replace a table by its caption and one paragraph per row. The first row has two marks.
+local function mark_table(element)
+  local blocks = pandoc.List(element.caption.long)
+  local mark = "{ROW_MARK}{ROW_MARK}"
+  local function add(rows)
+    for _, row in ipairs(rows) do
+      local content = pandoc.List({{ pandoc.Str(mark) }})
+      for _, cell in ipairs(row.cells) do
+        content:extend(pandoc.utils.blocks_to_inlines(cell.contents))
+        content:insert(pandoc.Str("{CELL_MARK}"))
+      end
+      blocks:insert(pandoc.Para(content))
+      mark = "{ROW_MARK}"
+    end
+  end
+  add(element.head.rows)
+  for _, body in ipairs(element.bodies) do
+    add(body.head)
+    add(body.body)
+  end
+  add(element.foot.rows)
+  return blocks
+end
+
+return {{
+  {{ Table = mark_table }},
+  {{
+    traverse = "topdown",
+    Figure = function(figure) return figure.caption.long, false end,
+    Image = mark_image,
+    LineBreak = function() return pandoc.Space() end,
+  }},
+}}
 """
 
 # The variant of Markdown that the release uses.
@@ -320,9 +361,9 @@ def visible(markdown, *options):
 
 
 def visible_in_pdf(markdown):
-    """Return the visible text with a mark for images, whose text is not in PDFs."""
+    """Return the visible text with marks for the text of images and for tables."""
     with tempfile.NamedTemporaryFile("w", suffix=".lua", encoding="utf-8") as file:
-        file.write(IMAGE_FILTER)
+        file.write(MARK_FILTER)
         file.flush()
         return visible(markdown, f"--lua-filter={file.name}")
 
@@ -364,9 +405,61 @@ def words(text):
 
 
 def missing_lines(shown, text):
-    """Return the lines of the visible text of a recipe that a PDF does not contain."""
-    lines = re.split(rf"[\n{IMAGE_MARK}]", shown)
-    return [line for line in lines if not re.search(words(line), text)]
+    """Return the parts of the visible text that a PDF does not contain.
+
+    These are lines outside of tables and the first missing row of each table.
+    """
+    lines = re.sub(rf"(?m)^{ROW_MARK}.*", "", shown)
+    lines = re.split(rf"\n|{IMAGE_MARK}.*?{IMAGE_MARK}", lines)
+    missing = [line for line in lines if not re.search(words(line), text)]
+    position = 0
+    for table in re.findall(
+        rf"(?m)^{ROW_MARK * 2}.*(?:\n{ROW_MARK}(?!{ROW_MARK}).*)*", shown
+    ):
+        rows = [row for row in table.split("\n") if words(row)]
+        if not rows:
+            continue
+        found, end = find_table([row_pattern(row) for row in rows], text, position)
+        if found < len(rows):
+            missing.append(rows[found])
+        else:
+            position = end
+    return missing
+
+
+def row_pattern(row):
+    """Return a pattern for exactly the cells of a row, which may be wrapped anywhere."""
+    pattern = ""
+    for cell in row.strip(ROW_MARK).split(CELL_MARK):
+        parts = re.split(rf"{IMAGE_MARK}(.*?){IMAGE_MARK}", cell)
+        parts[1::2] = [f"(?:{words(part)})?" for part in parts[1::2]]
+        parts[::2] = map(words, parts[::2])
+        if any(parts):
+            # The next cell or row is a new word.
+            pattern += "".join(parts) + r"(?:(?<=[\W_])|\Z)"
+    return pattern
+
+
+def find_table(rows, text, position):
+    """Return how many rows of a table directly follow each other, and their end.
+
+    So every quantity belongs to the ingredient in the same row. The pages of the text
+    end with a form feed. Only there, footnotes and the repeated header are allowed.
+    """
+    page_break = rf"(?:[^\f]*\f[\W_]*)?(?:{rows[0]})?"
+    best = 0, position
+    for start in re.compile(rf"(?<![^\W_]){rows[0]}").finditer(text, position):
+        found, end = 1, start.end()
+        for row in rows[1:]:
+            match = re.compile(rf"[\W_]*{row}").match(text, end)
+            match = match or re.compile(rf"{page_break}{row}").match(text, end)
+            if not match:
+                break
+            found, end = found + 1, match.end()
+        best = max(best, (found, end), key=lambda item: item[0])
+        if found == len(rows):
+            break
+    return best
 
 
 def literal(text):
@@ -451,11 +544,53 @@ class PatternTest(unittest.TestCase):
         self.assertEqual(
             missing_lines(steps, "1. Phase"), ["1.  Karotte kochen", "2.  Essen"]
         )
-        table = visible("| A | B |\n|---|---|\n| Karotte | 10 g |\n| Salz | 20 g |\n")
-        self.assertEqual(missing_lines(table, "A B\nKarotte\n10 g\nSalz 20\ng"), [])
-        for text in ("Karotte 100 g\nSalz 20 g", "Karotte 20 g\nSalz 10 g"):
-            self.assertNotEqual(missing_lines(table, f"A B\n{text}"), [], text)
         self.assertEqual(missing_lines("5 kg\n10", "0,5 kg\n100"), ["5 kg", "10"])
+
+    def test_table_rows(self):
+        """Every quantity belongs to its ingredient, however the cells are wrapped."""
+        table = (
+            "| Zutat | Menge |\n|---|--:|\n| rote Karotte | 10 g |\n| Salz | 20 g |\n"
+        )
+        shown = visible_in_pdf(f"{table}\nTipp\n")
+        for rows in (
+            "rote Karotte 10 g\nSalz 20 g",
+            "rote\nKarotte\n10 g\nSalz\n20\ng",
+            "rote Karot-\nte   10\ng Salz 20 g",
+            "rote Karotte 10 g\n\fZutat Menge\nSalz 20 g",
+            "rote Karotte 10 g\n1 Fußnote\n\fZutat Menge\nSalz 20 g",
+        ):
+            with self.subTest(rows):
+                text = f"Zutat Menge\n{rows}\nTipp"
+                self.assertEqual(missing_lines(shown, text), [])
+        for rows in (
+            "rote Karotte 20 g\nSalz 10 g",
+            "rote Karotte 100 g\nSalz 20 g",
+            "rote Karotte 10 gross\nSalz 20 g",
+            "rote Karotte\nSalz\n10 g\n20 g",
+            "10 g\nrote Karotte 20 g\nSalz",
+            "Salz 20 g",
+            # The right quantity or row is only somewhere else.
+            "rote Karotte 30 g\nSalz 20 g\nPfeffer 10 g",
+            "rote Karotte 30 g\nSalz 20 g\nrote Karotte 10 g",
+            "rote Karotte 30 g\nrote Karotte 10 g\nSalz 20 g",
+            "rote Karotte 30 g\nSalz 20 g\n\frote Karotte 10 g",
+        ):
+            with self.subTest(rows):
+                text = f"Zutat Menge\n{rows}\nTipp"
+                self.assertEqual(len(missing_lines(shown, text)), 1)
+
+    def test_tables(self):
+        """Each of several tables must be there, also with the same rows or images."""
+        table = "| Zutat | Menge |\n|---|---|\n| Salz ![Bild](a.png) | 10 g |\n"
+        shown = visible_in_pdf(f"{table}\nText\n\n{table}")
+        rows = "Zutat Menge\nSalz 10 g\n"
+        self.assertEqual(missing_lines(shown, f"{rows}Text\n{rows}"), [])
+        image = rows.replace("Salz", "Salz Bild")
+        self.assertEqual(missing_lines(shown, f"{rows}Text\n{image}"), [])
+        self.assertEqual(len(missing_lines(shown, f"{rows}Text\nZutat Menge")), 1)
+        self.assertEqual(len(missing_lines(shown, f"{rows}Text")), 1)
+        empty = visible_in_pdf("| | |\n|---|---|\n| | |\n")
+        self.assertEqual(missing_lines(empty, "Text"), [])
 
     def test_missing_images(self):
         """The text of images can be missing, but not their caption or other text."""
@@ -589,7 +724,8 @@ class ReleaseTest(unittest.TestCase):
         cls.pages = pdf_pages(paths.pop(combined))
         cls.combined = "\n".join(cls.pages)
         cls.collection = combined.replace("_", " – Collection ")
-        cls.texts = {stem: "\n".join(pdf_pages(path)) for stem, path in paths.items()}
+        cls.single_pages = {stem: pdf_pages(path) for stem, path in paths.items()}
+        cls.texts = {stem: "\n".join(pages) for stem, pages in cls.single_pages.items()}
         cls.footers = {stem: pdf_pages(path, True) for stem, path in paths.items()}
         files = (root / "recipe_list.txt").read_text(encoding="utf-8").split("\0")
         cls.order = [Path(name).stem for name in files[:-1]]
@@ -627,8 +763,9 @@ class ReleaseTest(unittest.TestCase):
         for stem in self.order:
             sections = [name for name, _ in self.recipes[stem][2]]
             shown = self.expected[stem].split(self.markers[stem][1])[1]
-            for text in (self.texts[stem], self.combined):
-                with self.subTest(stem, combined=text is self.combined):
+            for pages in (self.single_pages[stem], self.pages):
+                with self.subTest(stem, combined=pages is self.pages):
+                    text = "\n\f".join(pages)
                     # The next recipe or the end of the PDF follows.
                     text = re.split(begins, text.split(self.markers[stem][1])[1])[0]
                     self.assertEqual(missing_lines(shown, text), [])
