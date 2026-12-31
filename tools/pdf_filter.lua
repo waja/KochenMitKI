@@ -24,7 +24,12 @@ end
 local function start_page(div)
   local newpage = div.classes:includes("newpage")
   -- Pandoc writes bibliographies as LaTeX code, including the attribute "entry-spacing".
-  div.attr = pandoc.Attr()
+  -- Other identifiers can be the target of a link.
+  local id = div.identifier
+  if id == "refs" or id:match("^ref%-") then
+    id = ""
+  end
+  div.attr = pandoc.Attr(id)
   if newpage then
     return { pandoc.RawBlock("latex", "\\newpage"), div }
   end

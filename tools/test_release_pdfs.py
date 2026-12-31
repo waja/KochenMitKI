@@ -151,8 +151,13 @@ title: Fremder Name
 Neue Seite
 :::
 
-<div id="refs" entry-spacing="]}\input{geheim.tex}{">Abstand</div>
+<div id="refs" entry-spacing="1}\item[] \input{geheim.tex}{">Abstand</div>
+
+<div class="csl-bib-body" entry-spacing="1}\item[] \input{geheim.tex}{">Abstand</div>
 """
+
+# Identifiers of divs. Pandoc uses the last two for bibliographies.
+DIVS = ("sauce", "refs", "ref-sauce")
 
 # The variant of Markdown that the release uses.
 FORMAT = "".join(re.findall(r"^from\+?=(\S+)", release_script(), re.MULTILINE))
@@ -687,6 +692,23 @@ class UntrustedRecipeTest(unittest.TestCase):
             self.assertIn("Neue Seite", text)
             # Each command is visible, except for line breaks and ligatures.
             self.assertGreaterEqual(text.count("geheim.tex"), 10)
+
+    def test_link_targets(self):
+        """Links to a div have a target, but a div cannot become a bibliography."""
+        process = subprocess.run(
+            [
+                "pandoc",
+                f"--from={FORMAT}",
+                "--to=latex",
+                f"--lua-filter={ROOT / 'tools/pdf_filter.lua'}",
+            ],
+            input="".join(f"::: {{#{name}}}\nText\n:::\n\n" for name in DIVS),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(re.findall(r"\\label{(.*?)}", process.stdout), ["sauce"])
+        self.assertNotRegex(process.stdout, "CSLReferences|bibitem")
 
     def test_web_images(self):
         """Both PDFs contain images from the web, but no local file behind them."""
