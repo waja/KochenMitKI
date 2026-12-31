@@ -192,6 +192,17 @@ Text
 :::
 """
 
+# PDFs show the caption of a figure. The text of another image only appears if Pandoc
+# cannot load the image.
+IMAGE_MARK = "\ufffc"
+IMAGE_FILTER = f"""
+return {{ {{
+  traverse = "topdown",
+  Figure = function(figure) return figure.caption.long, false end,
+  Image = function() return pandoc.Str("{IMAGE_MARK}") end,
+}} }}
+"""
+
 # The variant of Markdown that the release uses.
 FORMAT = "".join(re.findall(r"^from\+?=(\S+)", release_script(), re.MULTILINE))
 
@@ -199,6 +210,11 @@ FORMAT = "".join(re.findall(r"^from\+?=(\S+)", release_script(), re.MULTILINE))
 PIXEL = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAA"
     "AElFTkSuQmCC"
+)
+
+DATA_IMAGE = TOTAL.replace(
+    "\nText\n",
+    f"\nVorher ![Bild](data:image/png;base64,{base64.b64encode(PIXEL).decode()}) nach\n",
 )
 
 # An SVG file with a visible text. The converter of Pandoc is rsvg-convert.
@@ -260,10 +276,18 @@ def pdf_pages(path, footer=False):
     )
     width, height = re.search(r"Page size: +([\d.]+) x ([\d.]+)", info.stdout).groups()
     split = int(float(height)) - BOTTOM
-    # The raw order keeps a wrapped version together and the page number behind it.
-    area = ["-raw", "-y", split, "-H", BOTTOM] if footer else ["-layout", "-H", split]
+    area = ["-y", split, "-H", BOTTOM] if footer else ["-H", split]
     result = subprocess.run(
-        ["pdftotext", *map(str, area), "-W", str(int(float(width))), str(path), "-"],
+        # The raw order keeps wrapped text together, such as versions and table cells.
+        [
+            "pdftotext",
+            "-raw",
+            *map(str, area),
+            "-W",
+            str(int(float(width))),
+            str(path),
+            "-",
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -282,10 +306,10 @@ def count_images(path):
     return process.stdout.count(b"\n") - 2
 
 
-def visible(markdown):
+def visible(markdown, *options):
     """Return the text that Pandoc shows for Markdown, without empty lines."""
     result = subprocess.run(
-        ["pandoc", f"--from={FORMAT}", "--to=plain", "--wrap=none"],
+        ["pandoc", f"--from={FORMAT}", "--to=plain", "--wrap=none", *options],
         input=markdown,
         check=True,
         capture_output=True,
@@ -293,6 +317,14 @@ def visible(markdown):
     )
     lines = normalize(result.stdout).split("\n")
     return "\n".join(line for line in lines if line.strip())
+
+
+def visible_in_pdf(markdown):
+    """Return the visible text with a mark for images, whose text is not in PDFs."""
+    with tempfile.NamedTemporaryFile("w", suffix=".lua", encoding="utf-8") as file:
+        file.write(IMAGE_FILTER)
+        file.flush()
+        return visible(markdown, f"--lua-filter={file.name}")
 
 
 def frontmatter_values(text):
@@ -333,14 +365,8 @@ def words(text):
 
 def missing_lines(shown, text):
     """Return the lines of the visible text of a recipe that a PDF does not contain."""
-    missing = []
-    for line in filter(words, shown.split("\n")):
-        # Long cells of a table are wrapped, so the words of a row can be mixed.
-        row = re.match(r" {2}\S", line) and re.search(words(line), text) is None
-        parts = line.split() if row else [line]
-        if not all(re.search(words(part), text) for part in parts):
-            missing.append(line)
-    return missing
+    lines = re.split(rf"[\n{IMAGE_MARK}]", shown)
+    return [line for line in lines if not re.search(words(line), text)]
 
 
 def literal(text):
@@ -425,14 +451,18 @@ class PatternTest(unittest.TestCase):
         self.assertEqual(
             missing_lines(steps, "1. Phase"), ["1.  Karotte kochen", "2.  Essen"]
         )
-        table = visible("| A | B |\n|---|---|\n| rote Karotte | 1 kg |\n")
-        self.assertEqual(missing_lines(table, "A B\nrote 1\nKarotte kg"), [])
-        for text in (
-            "rote 1\nkg",
-            *(f"rote {n}\nKarotte kg" for n in ("10", "1,5", "21")),
-        ):
-            self.assertEqual(len(missing_lines(table, f"A B\n{text}")), 1, text)
+        table = visible("| A | B |\n|---|---|\n| Karotte | 10 g |\n| Salz | 20 g |\n")
+        self.assertEqual(missing_lines(table, "A B\nKarotte\n10 g\nSalz 20\ng"), [])
+        for text in ("Karotte 100 g\nSalz 20 g", "Karotte 20 g\nSalz 10 g"):
+            self.assertNotEqual(missing_lines(table, f"A B\n{text}"), [], text)
         self.assertEqual(missing_lines("5 kg\n10", "0,5 kg\n100"), ["5 kg", "10"])
+
+    def test_missing_images(self):
+        """The text of images can be missing, but not their caption or other text."""
+        shown = visible_in_pdf("Vorher ![Bild](a.png) nach\n\n![Unterschrift](a.png)\n")
+        self.assertEqual(missing_lines(shown, "Vorher nach\nUnterschrift"), [])
+        self.assertEqual(missing_lines(shown, "Vorher Bild nach\nUnterschrift"), [])
+        self.assertEqual(missing_lines(shown, "Vorher"), [" nach", "Unterschrift"])
 
     def test_footer(self):
         """The version is complete and separate from the page number."""
@@ -522,6 +552,7 @@ class ReleaseTest(unittest.TestCase):
             ("image", IMAGE),
             ("image_path", IMAGE_PATH),
             ("markers", MARKERS),
+            ("data_image", DATA_IMAGE),
         ):
             texts[f"{category}/{unused(stem, stems)}.md"] = text
         # Only the introduction of the first recipe directly follows the overview.
@@ -563,7 +594,7 @@ class ReleaseTest(unittest.TestCase):
         files = (root / "recipe_list.txt").read_text(encoding="utf-8").split("\0")
         cls.order = [Path(name).stem for name in files[:-1]]
         bodies = [read_recipe(root / name)[1] for name in files[:-1]]
-        cls.expected = dict(zip(cls.order, map(visible, bodies)))
+        cls.expected = dict(zip(cls.order, map(visible_in_pdf, bodies)))
 
     def title(self, text, stem):
         """Return the title of a recipe and the values below it."""
