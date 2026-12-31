@@ -20,13 +20,32 @@ local function clean_figure(figure)
   return figure
 end
 
+-- Add an empty span with an identifier to the start of a div.
+local function add_target(div, id)
+  local target = pandoc.Span({}, pandoc.Attr(id))
+  local first = div.content[1]
+  if first and (first.t == "Para" or first.t == "Plain") then
+    first.content:insert(1, target)
+    div.content[1] = first
+  else
+    div.content:insert(1, pandoc.Plain({ target }))
+  end
+end
+
 -- LaTeX in Markdown is disabled, so this is the way to start a new page.
 local function start_page(div)
   local newpage = div.classes:includes("newpage")
-  -- Pandoc writes bibliographies as LaTeX code, including the attribute "entry-spacing".
-  -- Other identifiers can be the target of a link.
   local id = div.identifier
-  if id == "refs" or id:match("^ref%-") then
+  -- Pandoc writes bibliographies as LaTeX code, including the attribute "entry-spacing".
+  local bibliography = id == "refs"
+    or div.classes:includes("csl-bib-body")
+    or div.classes:includes("csl-entry")
+  if bibliography then
+    id = ""
+  elseif id:match("^ref%-") then
+    -- Pandoc writes every div with such an identifier as an entry of a bibliography, but
+    -- it can be the target of a link. A span keeps the target.
+    add_target(div, id)
     id = ""
   end
   div.attr = pandoc.Attr(id)

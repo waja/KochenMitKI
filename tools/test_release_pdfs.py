@@ -155,10 +155,38 @@ Neue Seite
 <div id="refs" entry-spacing="1}\item[] \input{geheim.tex}{">Abstand</div>
 
 <div class="csl-bib-body" entry-spacing="1}\item[] \input{geheim.tex}{">Abstand</div>
+
+<div id="ref-}\input{geheim.tex}{">Ziel</div>
 """
 
-# Identifiers of divs. Pandoc uses the last two for bibliographies.
-DIVS = ("sauce", "refs", "ref-sauce")
+# Divs that links can refer to, even if the identifier looks like one of a bibliography.
+TARGETS = """
+[Link](#sauce) [Link](#ref-sauce) [Link](#ref-liste) [Link](#fehlt)
+
+::: {#sauce}
+Text
+:::
+
+::: {#ref-sauce}
+Text
+:::
+
+::: {#ref-liste}
+- Text
+:::
+"""
+# The structure of the bibliographies that Pandoc creates.
+BIBLIOGRAPHY = """
+::: {#refs .references .csl-bib-body}
+::: {#ref-buch .csl-entry}
+Text
+:::
+:::
+
+::: {#refs}
+Text
+:::
+"""
 
 # The variant of Markdown that the release uses.
 FORMAT = "".join(re.findall(r"^from\+?=(\S+)", release_script(), re.MULTILINE))
@@ -702,21 +730,32 @@ class UntrustedRecipeTest(unittest.TestCase):
             self.assertGreaterEqual(text.count("geheim.tex"), 10)
 
     def test_link_targets(self):
-        """Links to a div have a target, but a div cannot become a bibliography."""
-        process = subprocess.run(
-            [
-                "pandoc",
-                f"--from={FORMAT}",
-                "--to=latex",
-                f"--lua-filter={ROOT / 'tools/pdf_filter.lua'}",
-            ],
-            input="".join(f"::: {{#{name}}}\nText\n:::\n\n" for name in DIVS),
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(re.findall(r"\\label{(.*?)}", process.stdout), ["sauce"])
-        self.assertNotRegex(process.stdout, "CSLReferences|bibitem")
+        """Links to a div work in both PDFs, also with an identifier such as "ref-x"."""
+        process, texts, _ = self.build(TOTAL.replace("\nText\n", TARGETS))
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(len(texts), 2)
+        # LaTeX warns about links without a target. The collection has a prefix.
+        missing = re.findall(r"Hyper\s+reference\s+`(?:\S+__)?(.*?)'", process.stderr)
+        self.assertEqual(missing, ["fehlt", "fehlt"], process.stderr)
+
+    def test_bibliography(self):
+        """A div cannot become a bibliography, and those have no targets for links."""
+        for text, labels in ((TARGETS, 3), (BIBLIOGRAPHY, 0)):
+            with self.subTest(text):
+                process = subprocess.run(
+                    [
+                        "pandoc",
+                        f"--from={FORMAT}",
+                        "--to=latex",
+                        f"--lua-filter={ROOT / 'tools/pdf_filter.lua'}",
+                    ],
+                    input=text,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(process.stdout.count(r"\label{"), labels)
+                self.assertNotRegex(process.stdout, "CSLReferences|bibitem")
 
     def test_web_images(self):
         """Both PDFs contain images from the web, but no local file behind them."""
