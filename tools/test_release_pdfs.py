@@ -1,8 +1,9 @@
 """Build the PDFs of a release with Pandoc and XeLaTeX and check their text.
 
-The copies of the recipes for this test have a marker paragraph directly before and
-after the title. The text between them is exactly the title with the values below it,
-regardless of the position on the page, the title and the text of the recipe.
+The copies of the recipes for this test have a marker paragraph at the start of their
+text and directly before and after the title. The text between the last two is exactly
+the title with the values below it, regardless of the position on the page, the title
+and the text of the recipe.
 """
 
 import base64
@@ -209,15 +210,15 @@ def normalize(text):
     return unicodedata.normalize("NFKC", text)
 
 
-def mark(text, markers):
-    """Add marker paragraphs before and after the title of a recipe."""
+def mark(text, begin, markers):
+    """Add marker paragraphs at the start of a recipe and before and after its title."""
     front, body = re.match(r"(---\n.*?\n---\n)(.*)", text, re.DOTALL).groups()
     tokens = MarkdownIt("commonmark").parse(body)
     start, end = next(token.map for token in tokens if token.tag == "h1")
     lines = body.split("\n")
     lines[end:end] = ["", markers[1], ""]
     lines[start:start] = ["", markers[0], ""]
-    return front + "\n".join(lines)
+    return f"{front}\n{begin}\n\n" + "\n".join(lines)
 
 
 def pdf_pages(path, footer=False):
@@ -465,10 +466,15 @@ class ReleaseTest(unittest.TestCase):
             Path(name).stem: (f"{start}{number}X", f"{end}{number}X")
             for number, name in enumerate(texts)
         }
+        # Other text can precede the title, so the start of a recipe has its own marker.
+        cls.begins = {
+            Path(name).stem: f"{start}R{number}X" for number, name in enumerate(texts)
+        }
         for name, text in texts.items():
+            stem = Path(name).stem
             (root / name).parent.mkdir(exist_ok=True)
             (root / name).write_text(
-                mark(text, cls.markers[Path(name).stem]), encoding="utf-8"
+                mark(text, cls.begins[stem], cls.markers[stem]), encoding="utf-8"
             )
         cls.recipes = {path.stem: parse(path) for path in find_recipes(root).values()}
 
@@ -513,19 +519,21 @@ class ReleaseTest(unittest.TestCase):
 
     def test_new_pages(self):
         """Every recipe in the collection starts on a new page."""
-        starts = "|".join(start for start, _ in self.markers.values())
-        for page in self.pages:
-            self.assertLessEqual(len(re.findall(starts, page)), 1, page)
+        for stem, begin in self.begins.items():
+            with self.subTest(stem):
+                found = [page for page in self.pages if begin in page]
+                self.assertEqual(len(found), 1)
+                self.assertTrue(found[0].startswith(begin), found[0])
 
     def test_sections(self):
         """Both PDFs contain all sections of a recipe, and the last one has content."""
-        starts = "|".join(start for start, _ in self.markers.values())
+        begins = "|".join(self.begins.values())
         for stem in self.order:
             sections = [name for name, _ in self.recipes[stem][2]]
             for text in (self.texts[stem], self.combined):
                 with self.subTest(stem, combined=text is self.combined):
                     # The next recipe or the end of the PDF follows.
-                    text = re.split(starts, text.split(self.markers[stem][1])[1])[0]
+                    text = re.split(begins, text.split(self.markers[stem][1])[1])[0]
                     for name in sections:
                         match = re.search(rf"(?m)^[\W_]*{words(name)}$", text)
                         self.assertTrue(match, f"no section {name!r}")
