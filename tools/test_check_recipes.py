@@ -219,6 +219,7 @@ class CheckLocalFilesTest(unittest.TestCase):
             "Text[^1]\n\n[^1]:\n\n    ![Bild](a.png)",
             "Text[^1]\n\n[^1]: Text\n\n    ![Bild](a.png)",
             "Text[^1]\n\n> [^1]: ![Bild](a.png)",
+            "![Text ![Bild](a.png)](https://example.org/b.png)",
             '<div title="<!--">![Bild](a.png)</div>',
             "<div title='<!-- > -->'><img src='a.png'></div>",
         ):

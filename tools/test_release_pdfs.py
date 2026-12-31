@@ -70,6 +70,10 @@ ALL_TIMES = (
     TOTAL.replace("Nur Gesamtzeit", "Mit Zeiten")
     .replace('prep_time: ""', 'prep_time: "10 Minuten"')
     .replace("00 Minuten", "20 Minuten")
+    # A table whose cells are wrapped.
+    .replace(
+        "\nText\n", f"\n| A | B |\n|---|---|\n|{15 * ' Karotte'} |{15 * ' Kilo'} |\n"
+    )
 )
 
 # Recipes with the same title. The first one has no values, but text that looks like
@@ -324,6 +328,18 @@ def words(text):
     return pattern
 
 
+def missing_lines(shown, text):
+    """Return the lines of the visible text of a recipe that a PDF does not contain."""
+    missing = []
+    for line in filter(words, shown.split("\n")):
+        # Long cells of a table are wrapped, so the words of a row can be mixed.
+        row = re.match(r" {2}\S", line) and re.search(words(line), text) is None
+        parts = line.split() if row else [line]
+        if not all(re.search(words(part), text) for part in parts):
+            missing.append(line)
+    return missing
+
+
 def literal(text):
     """Return a pattern for exactly this text, which may be wrapped anywhere."""
     parts = [
@@ -396,6 +412,19 @@ class PatternTest(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(process.stdout, f"<ul>\n<li>{text}</li>\n</ul>\n")
+
+    def test_missing_lines(self):
+        """Missing text is found, even if its heading remains or a row is wrapped."""
+        steps = visible("### 1. Phase\n\n1. Karotte **kochen**\n2. Essen\n")
+        self.assertEqual(
+            missing_lines(steps, "1. Phase\n1. Karotte ko-\nchen 2. Essen"), []
+        )
+        self.assertEqual(
+            missing_lines(steps, "1. Phase"), ["1.  Karotte kochen", "2.  Essen"]
+        )
+        table = visible("| A | B |\n|---|---|\n| rote Karotte | 1 kg |\n")
+        self.assertEqual(missing_lines(table, "A B\nrote 1\nKarotte kg"), [])
+        self.assertEqual(len(missing_lines(table, "A B\nrote 1\nkg")), 1)
 
     def test_footer(self):
         """The version is complete and separate from the page number."""
@@ -554,19 +583,20 @@ class ReleaseTest(unittest.TestCase):
                 self.assertTrue(found[0].startswith(begin), found[0])
 
     def test_sections(self):
-        """Both PDFs contain all sections of a recipe, and the last one has content."""
+        """Both PDFs contain all sections and the whole text of a recipe."""
         begins = "|".join(self.begins.values())
         for stem in self.order:
             sections = [name for name, _ in self.recipes[stem][2]]
+            shown = self.expected[stem].split(self.markers[stem][1])[1]
             for text in (self.texts[stem], self.combined):
                 with self.subTest(stem, combined=text is self.combined):
                     # The next recipe or the end of the PDF follows.
                     text = re.split(begins, text.split(self.markers[stem][1])[1])[0]
+                    self.assertEqual(missing_lines(shown, text), [])
                     for name in sections:
                         match = re.search(rf"(?m)^[\W_]*{words(name)}$", text)
                         self.assertTrue(match, f"no section {name!r}")
                         text = text[match.end() :]
-                    self.assertRegex(text, r"\w")
 
     def test_front_pages(self):
         """The collection has a title, and single PDFs a table of contents."""

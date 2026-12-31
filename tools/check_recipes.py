@@ -161,6 +161,14 @@ def check_body(title, headings, sections, allowed):
     return errors
 
 
+def image_sources(tokens):
+    """Yield the sources of all images, also of those in the text of other images."""
+    for token in tokens:
+        if token.type == "image":
+            yield token.attrs["src"]
+        yield from image_sources(token.children or ())
+
+
 def find_images(body):
     """Return the paths of all images in Markdown and HTML."""
     markdown = MarkdownIt("commonmark")
@@ -201,12 +209,7 @@ def find_images(body):
     )
     text = re.sub(rf"{TAG}|<[^<>]*>", "", text, flags=re.IGNORECASE)
     tokens += markdown.parse(text, references)
-    images = [
-        child.attrs["src"]
-        for token in tokens
-        for child in token.children or ()
-        if child.type == "image"
-    ]
+    images = list(image_sources(tokens))
     parser = ImageParser()
     parser.feed(html)
     return images + parser.images
