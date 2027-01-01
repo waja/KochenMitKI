@@ -2,5 +2,6 @@
 dist/
 combined.md
 combined/
+all_recipes.txt
 recipe_list.txt
 __pycache__/

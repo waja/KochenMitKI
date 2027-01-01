@@ -96,7 +96,15 @@ jobs:
             -not -name 'combined.md' \
             -not -name '*.bak.md' \
             -print0 \
-            | sort -z > recipe_list.txt
+            | sort -z > all_recipes.txt
+
+          # Leave out drafts
+          while IFS= read -r -d '' file; do
+            draft=$(python3 tools/prepare_recipe.py draft "$file")
+            if [ "$draft" = false ]; then
+              printf '%s\0' "$file"
+            fi
+          done < all_recipes.txt > recipe_list.txt
 
           if [ ! -s recipe_list.txt ]; then
             echo "No recipes found – aborting." >&2

@@ -23,6 +23,7 @@ The template is the schema: `make check-recipes` compares every recipe with it.
 - A time is zero if it consists only of zeros and German units from seconds to days, such as
   `"0 Minuten"`, `"0:00"` or `"0 Std. und 0 Min."`. Every other text is shown, so use `""` instead
   of values such as `"0 Wochen"` or `"0 Minuten (roh)"`.
+- `draft: true` leaves a recipe out of the release PDFs. `index.md` still lists it.
 - `last_modified` is the date of the last change to the ingredients, quantities, times or steps.
   Changes to the structure or added hints do not count.
 - `version` lives only here, not in the filename or the body.

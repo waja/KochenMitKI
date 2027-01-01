@@ -361,10 +361,11 @@ class FindRecipesTest(unittest.TestCase):
 
     def release(self):
         """Run the release script on the test files."""
-        (self.root / "tools").symlink_to(ROOT / "tools")
+        if not (self.root / "tools").exists():
+            (self.root / "tools").symlink_to(ROOT / "tools")
         # A stand-in for pandoc that writes all input files to the output file.
         pandoc = self.root / "bin/pandoc"
-        pandoc.parent.mkdir()
+        pandoc.parent.mkdir(exist_ok=True)
         pandoc.write_text(
             '#!/bin/bash\nwhile [ "$1" != -o ]; do shift; done\ncat "${@:3}" > "$2"\n',
             encoding="utf-8",
@@ -422,6 +423,25 @@ class FindRecipesTest(unittest.TestCase):
         for name in names:
             self.assertIn(f"- {plain(Path(name).stem)} (v1.0)\n", combined)
             self.assertIn(f"Text of {name!r}", combined)
+
+    def test_drafts(self):
+        """The release leaves out drafts and fails if there is no other recipe."""
+        self.create("01_A/draft.md", "01_A/ready.md")
+        for name, draft in (("draft", "true"), ("ready", "false")):
+            text = f"---\nversion: 1.0\ndraft: {draft}\n---\nText of {name}\n"
+            (self.root / f"01_A/{name}.md").write_text(text, encoding="utf-8")
+
+        self.release()
+        built = sorted(path.name for path in (self.root / "dist").iterdir())
+        self.assertEqual(built, ["KochenMitKI_test.pdf", "ready.pdf"])
+        combined = self.root / "dist/KochenMitKI_test.pdf"
+        text = combined.read_text(encoding="utf-8")
+        self.assertIn("Text of ready", text)
+        self.assertNotIn("draft", text)
+
+        (self.root / "01_A/ready.md").unlink()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.release()
 
     def test_servings_and_times(self):
         """The PDFs show the YAML values, but no empty values and zero times."""
