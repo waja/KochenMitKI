@@ -16,6 +16,7 @@ from check_recipes import (
     ROOT,
     TEMPLATE,
     check_body,
+    check_filename,
     check_local_files,
     check_recipe,
     find_duplicates,
@@ -28,7 +29,6 @@ from prepare_recipe import (
     escape_latex,
     escape_markdown,
     is_zero,
-    plain,
     prepare,
 )
 
@@ -404,25 +404,17 @@ class FindRecipesTest(unittest.TestCase):
         (self.root / "03_Linked").symlink_to(self.root / "docs")
         self.assertEqual(self.select(), ["01_A/recipe.md"])
 
-    def test_newline_in_filename(self):
-        """The release builds a PDF for recipes with a newline in the filename."""
-        names = ["01_A/new\nline.md", "01_A/plain\n.md", "01_A/plain.md"]
-        self.create(*names)
-        self.assertEqual(self.select(), names)
-        for name in names:
-            text = f"---\nversion: 1.0\n---\nText of {name!r}\n"
-            (self.root / name).write_text(text, encoding="utf-8")
-
-        self.release()
-        built = sorted(path.name for path in (self.root / "dist").iterdir())
-        self.assertEqual(
-            built,
-            ["KochenMitKI_test.pdf", "new\nline.pdf", "plain\n.pdf", "plain.pdf"],
-        )
-        combined = (self.root / "dist/KochenMitKI_test.pdf").read_text(encoding="utf-8")
-        for name in names:
-            self.assertIn(f"- {plain(Path(name).stem)} (v1.0)\n", combined)
-            self.assertIn(f"Text of {name!r}", combined)
+    def test_unsupported_filenames(self):
+        """The check finds and rejects recipes whose PDF cannot be transferred."""
+        names = [f"01_A/a{char}b.md" for char in '\t\n"*:<>?\\|']
+        self.create("01_A/Süß & (sauer), 1½ 'x' [y].md", "01_A/.hidden.md", *names)
+        found = self.select()
+        rejected = [name for name in found if check_filename(self.root / name)]
+        self.assertEqual(rejected, names)
+        self.assertEqual(len(found), len(names) + 2)
+        self.assertTrue(check_filename(Path("01_A/a\rb.md")))
+        errors = check_recipe(self.root / names[0], {}, [])
+        self.assertIn("rename the file", errors[0])
 
     def test_drafts(self):
         """The release leaves out drafts and fails if there is no other recipe."""

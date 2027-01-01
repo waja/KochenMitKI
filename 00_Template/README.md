@@ -4,7 +4,8 @@ Copy [`REZEPT_TEMPLATE.md`](REZEPT_TEMPLATE.md) into a category directory and fi
 Category directories are named `<number>_<name>`, such as `05_Suppen`, where the number consists
 only of the digits `0` to `9`. Recipes belong directly in them, files in subdirectories are
 ignored. Filenames must be unique across all categories, because the release names the PDFs after
-them.
+them. For the same reason, they must not contain control characters, line breaks or any of `"`, `<`,
+`>`, `:`, `|`, `*`, `?` and `\`, because workflow artifacts reject or change such names.
 The template is the schema: `make check-recipes` compares every recipe with it.
 
 ## Frontmatter
