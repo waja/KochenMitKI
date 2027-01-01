@@ -27,6 +27,11 @@ IGNORED_FILES = ("README.md", "index.md", "combined.md", "*.bak.md")
 # Keys that accept more types than the example value in the template shows.
 EXTRA_TYPES = {"servings": (int, str), "rating": (int, float)}
 
+# actions/upload-artifact rejects most of these characters. It accepts a backslash and
+# other control characters, but actions/download-artifact then creates a directory or
+# changes the name, so the release would lack the PDF or rename it.
+UNSUPPORTED_IN_FILENAME = re.compile(r'["<>:|*?\\\x00-\x1f\x7f]')
+
 # As in CommonMark, an unclosed comment runs to the end of the file.
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 # The values of attributes can contain ">" and the start of a comment.
@@ -237,14 +242,29 @@ def check_local_files(body):
     return errors
 
 
+def check_filename(path):
+    """Reject filenames whose PDF would not reach the release unchanged."""
+    if UNSUPPORTED_IN_FILENAME.search(path.name):
+        return [
+            (
+                "the filename must not contain control characters, line breaks or any "
+                r'of " < > : | * ? \, because the release cannot transfer a PDF with '
+                "this name, rename the file"
+            )
+        ]
+    return []
+
+
 def check_recipe(path, schema, allowed):
     """Return all deviations of one recipe from the template."""
+    errors = check_filename(path)
     try:
         meta, body = read_recipe(path)
     except (TypeError, ValueError, yaml.YAMLError) as error:
-        return [str(error)]
+        return [*errors, str(error)]
     return (
-        check_frontmatter(meta, schema)
+        errors
+        + check_frontmatter(meta, schema)
         + check_body(meta.get("title"), *parse_body(body), allowed)
         + check_local_files(body)
     )

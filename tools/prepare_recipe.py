@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Prepare a recipe for the release PDFs and print it.
 
-Usage: prepare_recipe.py body|metadata|footer|overview FILE
+Usage: prepare_recipe.py body|metadata|footer|overview|draft FILE
 
 body      Markdown text with servings and times below the title
 metadata  YAML with the title and language for the PDF of the recipe
 footer    LaTeX macro with the recipe version
 overview  Markdown list item with the file name and recipe version
+draft     "true" for a draft, otherwise "false"
 
 Frontmatter values are plain text, so Markdown and LaTeX syntax in them is escaped.
 """
@@ -100,6 +101,8 @@ def prepare(part, path):
         return f"\\newcommand{{\\recipeversion}}{{{escape_latex(version)}}}"
     if part == "overview":
         return f"- {escape_markdown(plain(path.stem))} (v{escape_markdown(version)})"
+    if part == "draft":
+        return "true" if meta.get("draft") else "false"
     raise ValueError(f"unknown part '{part}'")
 
 

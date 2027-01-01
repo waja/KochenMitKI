@@ -16,6 +16,7 @@ from check_recipes import (
     ROOT,
     TEMPLATE,
     check_body,
+    check_filename,
     check_local_files,
     check_recipe,
     find_duplicates,
@@ -28,7 +29,6 @@ from prepare_recipe import (
     escape_latex,
     escape_markdown,
     is_zero,
-    plain,
     prepare,
 )
 
@@ -41,8 +41,14 @@ LINT_FILES = (".github/workflows/lint-frontmatter.yml", "tools/tasks.mk")
 def release_script():
     """Return the shell script that builds the PDFs of a release."""
     workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    steps = yaml.safe_load(workflow)["jobs"]["publish_release"]["steps"]
+    steps = yaml.safe_load(workflow)["jobs"]["build_pdfs"]["steps"]
     return next(step["run"] for step in steps if "recipe_list" in step.get("run", ""))
+
+
+def guard_script():
+    """Return the shell script that runs directly before a release is published."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    return yaml.safe_load(workflow)["jobs"]["publish_release"]["steps"][-2]["run"]
 
 
 def headings(body):
@@ -55,7 +61,7 @@ class WorkflowTest(unittest.TestCase):
     """The release workflow checks the recipes before it builds PDFs."""
 
     def test_check_before_pdfs(self):
-        """Without a successful check, neither pull requests nor tags build PDFs."""
+        """Without a successful check, no event builds or publishes PDFs."""
         jobs = yaml.safe_load(
             (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         )["jobs"]
@@ -64,25 +70,52 @@ class WorkflowTest(unittest.TestCase):
             jobs["lint-frontmatter"],
             {"uses": "./.github/workflows/lint-frontmatter.yml"},
         )
-        for name, condition in (
-            ("test_pdfs", "github.event_name == 'pull_request'"),
-            ("publish_release", "github.ref_type == 'tag'"),
+        for name, needed, condition in (
+            ("test_pdfs", "lint-frontmatter", "github.event_name == 'pull_request'"),
+            ("build_pdfs", "lint-frontmatter", "github.event_name != 'pull_request'"),
+            ("publish_release", "build_pdfs", "github.event_name == 'push'"),
         ):
             with self.subTest(name):
-                self.assertEqual(jobs[name]["needs"], "lint-frontmatter")
+                self.assertEqual(jobs[name]["needs"], needed)
                 # Functions such as always() would ignore a failed check.
                 self.assertEqual(jobs[name]["if"], condition)
 
+    def test_events(self):
+        """Only tags that start with "v" can reach the release job."""
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        # YAML 1.1 reads the key "on" as true.
+        events = yaml.safe_load(text)[True]
+        self.assertEqual(set(events), {"pull_request", "push", "workflow_dispatch"})
+        self.assertEqual(events["push"], {"tags": ["v*"]})
+
     def test_permissions(self):
-        """The steps that build PDFs get no credentials, pull requests only read."""
+        """The steps that build PDFs get no credentials and can only read."""
         text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         workflow = yaml.safe_load(text)
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        self.assertNotIn("permissions", workflow["jobs"]["test_pdfs"])
-        self.assertNotRegex(text, r"secrets|github\.token|GITHUB_TOKEN")
-        for name in ("test_pdfs", "publish_release"):
+        self.assertNotRegex(text, r"secrets|GITHUB_TOKEN")
+        builds = text[: text.index("\n  publish_release:")]
+        self.assertNotIn("github.token", builds)
+        for name in ("test_pdfs", "build_pdfs"):
+            self.assertNotIn("permissions", workflow["jobs"][name])
             checkout = workflow["jobs"][name]["steps"][0]
             self.assertIs(checkout["with"]["persist-credentials"], False)
+
+    def test_artifact(self):
+        """The release job gets all PDFs of the build, including hidden files."""
+        jobs = yaml.safe_load(
+            (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        )["jobs"]
+        upload = jobs["build_pdfs"]["steps"][-1]
+        download, _, publish = jobs["publish_release"]["steps"]
+        self.assertIn("actions/upload-artifact@", upload["uses"])
+        self.assertIn("actions/download-artifact@", download["uses"])
+        self.assertEqual(upload["with"]["name"], download["with"]["name"])
+        self.assertIs(upload["with"]["include-hidden-files"], True)
+        self.assertIs(upload["with"]["overwrite"], True)
+        self.assertEqual(upload["with"]["path"], "dist/*.pdf")
+        self.assertEqual(download["with"]["path"], "dist")
+        self.assertEqual(publish["with"]["files"], "dist/*.pdf")
 
     def test_network(self):
         """Pull requests build PDFs without a network, releases download images."""
@@ -97,6 +130,127 @@ class WorkflowTest(unittest.TestCase):
             r"(?s)^sudo \S+ unshare --net .*--no-new-privs python3 tools/test_release_pdfs",
         )
         self.assertNotIn("unshare", release_script())
+
+
+class PublishTest(unittest.TestCase):
+    """A release is published once, with the PDFs of the tagged commit."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.git("init", "--quiet")
+        self.git("commit", "--quiet", "--allow-empty", "--message=1")
+        self.built = self.git("rev-parse", "HEAD")
+        # A stand-in for gh that lists the releases in a file and fails without it.
+        gh = self.root / "bin/gh"
+        gh.parent.mkdir()
+        gh.write_text(f"#!/bin/sh\ncat '{self.root}/releases'\n", encoding="utf-8")
+        gh.chmod(0o755)
+        self.list_releases("v0.9", "v1.0.1", "xv1.0")
+
+    def git(self, *arguments):
+        """Run Git in the repository and return its output."""
+        command = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org"]
+        command += ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+        return subprocess.run(
+            [*command, *arguments],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def list_releases(self, *tags):
+        """Set the tags of the existing releases."""
+        text = "".join(f"{tag}\n" for tag in tags)
+        (self.root / "releases").write_text(text, encoding="utf-8")
+
+    def guard(self, tag="v1.0", built=None):
+        """Run the check before publishing and return its error, if it fails."""
+        process = subprocess.run(
+            ["bash", "-c", guard_script()],
+            check=False,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": f"{self.root}/bin:{os.environ['PATH']}",
+                "BUILT_COMMIT": self.built if built is None else built,
+                "GITHUB_REF": f"refs/tags/{tag}",
+                "GITHUB_REF_NAME": tag,
+                "GITHUB_REPOSITORY": self.root.name,
+                "GITHUB_SERVER_URL": f"file://{self.root.parent}",
+            },
+        )
+        return process.stderr or "failed" if process.returncode else None
+
+    def test_new_tag(self):
+        """Lightweight and annotated tags of the built commit are published."""
+        self.git("tag", "v1.0")
+        self.git("tag", "--annotate", "--message=2", "v2/0")
+        # A branch with the same name is not the tag.
+        self.git("commit", "--quiet", "--allow-empty", "--message=2")
+        self.git("branch", "v1.0")
+        self.assertIsNone(self.guard())
+        self.assertIsNone(self.guard("v2/0"))
+        self.list_releases()
+        self.assertIsNone(self.guard())
+
+    def test_existing_release(self):
+        """A published release or a draft is not changed."""
+        self.git("tag", "v1.0")
+        self.list_releases("v1.0", "v0.9")
+        self.assertIn("already exists", self.guard())
+
+    def test_unknown_releases(self):
+        """Without the list of releases, nothing is published."""
+        self.git("tag", "v1.0")
+        (self.root / "releases").unlink()
+        self.assertIsNotNone(self.guard())
+
+    def test_moved_tag(self):
+        """PDFs of another commit than that of the tag are not published."""
+        self.git("tag", "v1.0")
+        self.assertIn("not at the commit", self.guard(built=""))
+        self.git("commit", "--quiet", "--allow-empty", "--message=2")
+        for options in ((), ("--annotate", "--message=2")):
+            self.git("tag", "--force", *options, "v1.0")
+            self.assertIn("not at the commit", self.guard())
+        self.git("tag", "--delete", "v1.0")
+        self.assertIn("not at the commit", self.guard())
+        self.assertIn("not at the commit", self.guard(built=""))
+
+    def test_workflow(self):
+        """The check gets the built commit, and runs of a tag wait for each other."""
+        jobs = yaml.safe_load(
+            (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        )["jobs"]
+        build, publish = jobs["build_pdfs"], jobs["publish_release"]
+        self.assertEqual(
+            publish["concurrency"],
+            {
+                "group": "publish-release-${{ github.ref }}",
+                "cancel-in-progress": False,
+            },
+        )
+        self.assertEqual(
+            build["outputs"], {"commit": "${{ steps.commit.outputs.commit }}"}
+        )
+        step = next(step for step in build["steps"] if step.get("id") == "commit")
+        output = self.root / "output"
+        subprocess.run(
+            ["bash", "-c", step["run"]],
+            cwd=self.root,
+            check=True,
+            env={**os.environ, "GITHUB_OUTPUT": str(output)},
+        )
+        self.assertEqual(output.read_text(encoding="utf-8"), f"commit={self.built}\n")
+        guard, release = publish["steps"][-2:]
+        self.assertEqual(
+            guard["env"]["BUILT_COMMIT"], "${{ needs.build_pdfs.outputs.commit }}"
+        )
+        self.assertNotIn("if", guard)
+        self.assertNotIn("continue-on-error", guard)
+        self.assertNotIn("if", release)
 
 
 class ParseBodyTest(unittest.TestCase):
@@ -361,10 +515,11 @@ class FindRecipesTest(unittest.TestCase):
 
     def release(self):
         """Run the release script on the test files."""
-        (self.root / "tools").symlink_to(ROOT / "tools")
+        if not (self.root / "tools").exists():
+            (self.root / "tools").symlink_to(ROOT / "tools")
         # A stand-in for pandoc that writes all input files to the output file.
         pandoc = self.root / "bin/pandoc"
-        pandoc.parent.mkdir()
+        pandoc.parent.mkdir(exist_ok=True)
         pandoc.write_text(
             '#!/bin/bash\nwhile [ "$1" != -o ]; do shift; done\ncat "${@:3}" > "$2"\n',
             encoding="utf-8",
@@ -403,25 +558,45 @@ class FindRecipesTest(unittest.TestCase):
         (self.root / "03_Linked").symlink_to(self.root / "docs")
         self.assertEqual(self.select(), ["01_A/recipe.md"])
 
-    def test_newline_in_filename(self):
-        """The release builds a PDF for recipes with a newline in the filename."""
-        names = ["01_A/new\nline.md", "01_A/plain\n.md", "01_A/plain.md"]
-        self.create(*names)
-        self.assertEqual(self.select(), names)
-        for name in names:
-            text = f"---\nversion: 1.0\n---\nText of {name!r}\n"
-            (self.root / name).write_text(text, encoding="utf-8")
+    def test_unsupported_filenames(self):
+        """The check finds and rejects recipes whose PDF cannot be transferred."""
+        names = [f"01_A/a{char}b.md" for char in '\t\n"*:<>?\\|']
+        self.create("01_A/Süß & (sauer), 1½ 'x' [y].md", "01_A/.hidden.md", *names)
+        found = self.select()
+        rejected = [name for name in found if check_filename(self.root / name)]
+        self.assertEqual(rejected, names)
+        self.assertEqual(len(found), len(names) + 2)
+        self.assertTrue(check_filename(Path("01_A/a\rb.md")))
+        errors = check_recipe(self.root / names[0], {}, [])
+        self.assertIn("rename the file", errors[0])
+
+    def test_hidden_file(self):
+        """The release builds and uploads the PDF of a recipe that starts with a dot."""
+        self.create("01_A/.hidden.md")
+        text = "---\nversion: 1.0\n---\nText\n"
+        (self.root / "01_A/.hidden.md").write_text(text, encoding="utf-8")
+        self.assertEqual(self.select(), ["01_A/.hidden.md"])
+        self.release()
+        self.assertTrue((self.root / "dist/.hidden.pdf").is_file())
+
+    def test_drafts(self):
+        """The release leaves out drafts and fails if there is no other recipe."""
+        self.create("01_A/draft.md", "01_A/ready.md")
+        for name, draft in (("draft", "true"), ("ready", "false")):
+            text = f"---\nversion: 1.0\ndraft: {draft}\n---\nText of {name}\n"
+            (self.root / f"01_A/{name}.md").write_text(text, encoding="utf-8")
 
         self.release()
         built = sorted(path.name for path in (self.root / "dist").iterdir())
-        self.assertEqual(
-            built,
-            ["KochenMitKI_test.pdf", "new\nline.pdf", "plain\n.pdf", "plain.pdf"],
-        )
-        combined = (self.root / "dist/KochenMitKI_test.pdf").read_text(encoding="utf-8")
-        for name in names:
-            self.assertIn(f"- {plain(Path(name).stem)} (v1.0)\n", combined)
-            self.assertIn(f"Text of {name!r}", combined)
+        self.assertEqual(built, ["KochenMitKI_test.pdf", "ready.pdf"])
+        combined = self.root / "dist/KochenMitKI_test.pdf"
+        text = combined.read_text(encoding="utf-8")
+        self.assertIn("Text of ready", text)
+        self.assertNotIn("draft", text)
+
+        (self.root / "01_A/ready.md").unlink()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.release()
 
     def test_servings_and_times(self):
         """The PDFs show the YAML values, but no empty values and zero times."""

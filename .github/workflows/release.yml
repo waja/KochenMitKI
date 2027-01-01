@@ -13,9 +13,9 @@ on:
       - "tools/test_release_pdfs.py"
   push:
     tags:
-      - "*"
-#    branches:
-#      - master
+      - "v*"
+  # Only builds the PDFs, see build_pdfs
+  workflow_dispatch:
 
 # Mitigate CKV2_GHA_1: "Ensure top-level permissions are not set to write-all"
 permissions:
@@ -70,16 +70,20 @@ jobs:
               --no-new-privs python3 tools/test_release_pdfs.py
           '
 
-  publish_release:
-    name: "📢 Publish Release"
-    if: github.ref_type == 'tag'
+  build_pdfs:
+    name: "📄 Build PDFs"
+    if: github.event_name != 'pull_request'
     needs: lint-frontmatter
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: read
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
     steps:
       - *checkout
+
+      - name: Save the commit of the PDFs for the release job
+        id: commit
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - *install
 
       - name: Collect recipes and build PDFs
@@ -96,7 +100,15 @@ jobs:
             -not -name 'combined.md' \
             -not -name '*.bak.md' \
             -print0 \
-            | sort -z > recipe_list.txt
+            | sort -z > all_recipes.txt
+
+          # Leave out drafts
+          while IFS= read -r -d '' file; do
+            draft=$(python3 tools/prepare_recipe.py draft "$file")
+            if [ "$draft" = false ]; then
+              printf '%s\0' "$file"
+            fi
+          done < all_recipes.txt > recipe_list.txt
 
           if [ ! -s recipe_list.txt ]; then
             echo "No recipes found – aborting." >&2
@@ -104,7 +116,9 @@ jobs:
           fi
 
           RELEASE_TAG="${GITHUB_REF_NAME:-manual}"
-          RELEASE_TAG_SAFE="${RELEASE_TAG//\//-}"
+          # Git allows these characters in tags and branches, a file name in the artifact
+          # must not contain them. Git itself forbids the others.
+          RELEASE_TAG_SAFE="${RELEASE_TAG//[\/\"<>|]/-}"
 
           # The combined PDF must not overwrite the PDF of a recipe.
           while IFS= read -r -d '' file; do
@@ -198,6 +212,62 @@ jobs:
             --metadata=title:"KochenMitKI – Collection ${RELEASE_TAG}" \
             --metadata=date:"$(date +%Y-%m-%d)" \
             -o "dist/KochenMitKI_${RELEASE_TAG_SAFE}.pdf" combined.md "${parts[@]}"
+
+      - name: Upload the PDFs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pdfs
+          path: dist/*.pdf
+          if-no-files-found: error
+          # A recipe file can start with a dot.
+          include-hidden-files: true
+          # A rerun replaces the artifact of the previous attempt.
+          overwrite: true
+
+  publish_release:
+    name: "📢 Publish Release"
+    if: github.event_name == 'push'
+    needs: build_pdfs
+    runs-on: ubuntu-latest
+    # Only one run at a time can publish a tag.
+    concurrency:
+      group: publish-release-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Download the PDFs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pdfs
+          path: dist
+
+      # An existing release would keep PDFs that this build does not replace.
+      - name: Check that the release is new and the tag has not moved
+        env:
+          BUILT_COMMIT: ${{ needs.build_pdfs.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # The list also contains drafts, for example of a failed upload.
+          releases=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[].tag_name')
+          if grep -Fxq -e "$GITHUB_REF_NAME" <<< "$releases"; then
+            echo "A release or a draft for the tag ${GITHUB_REF_NAME} already exists –" \
+              "aborting. Use a new tag, or delete a draft and run this job again." >&2
+            exit 1
+          fi
+
+          # For an annotated tag, the last line ("^{}") is the commit.
+          tag=$(git ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            "$GITHUB_REF" "${GITHUB_REF}^{}" | tail -n 1 | cut -f 1)
+          if [ -z "$BUILT_COMMIT" ] || [ "$tag" != "$BUILT_COMMIT" ]; then
+            echo "The tag ${GITHUB_REF_NAME} is not at the commit of the PDFs" \
+              "(${BUILT_COMMIT}) any more – aborting." >&2
+            exit 1
+          fi
 
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:

@@ -688,6 +688,7 @@ class ReleaseTest(unittest.TestCase):
             ("image_path", IMAGE_PATH),
             ("markers", MARKERS),
             ("data_image", DATA_IMAGE),
+            ("draft", TOTAL.replace("---\n", "---\ndraft: true\n", 1)),
         ):
             texts[f"{category}/{unused(stem, stems)}.md"] = text
         # Only the introduction of the first recipe directly follows the overview.
@@ -707,7 +708,12 @@ class ReleaseTest(unittest.TestCase):
             (root / name).write_text(
                 mark(text, cls.begins[stem], cls.markers[stem]), encoding="utf-8"
             )
-        cls.recipes = {path.stem: parse(path) for path in find_recipes(root).values()}
+        cls.recipes = {
+            path.stem: parse(path)
+            for path in find_recipes(root).values()
+            # The release leaves out drafts.
+            if not read_recipe(path)[0].get("draft")
+        }
 
         combined = unused("KochenMitKI_test", cls.recipes)
         (root / "tools").symlink_to(ROOT / "tools")
@@ -740,7 +746,7 @@ class ReleaseTest(unittest.TestCase):
         return found[0].strip()
 
     def test_files(self):
-        """There is one PDF per recipe."""
+        """There is one PDF per recipe that is not a draft."""
         self.assertCountEqual(self.texts, self.recipes)
         self.assertCountEqual(self.order, self.recipes)
 
@@ -751,7 +757,8 @@ class ReleaseTest(unittest.TestCase):
 
     def test_new_pages(self):
         """Every recipe in the collection starts on a new page."""
-        for stem, begin in self.begins.items():
+        for stem in self.order:
+            begin = self.begins[stem]
             with self.subTest(stem):
                 found = [page for page in self.pages if begin in page]
                 self.assertEqual(len(found), 1)
@@ -862,20 +869,22 @@ class FileNameTest(unittest.TestCase):
             pdf = root / "dist/KochenMitKI_v1-0.pdf"
             pdf.parent.mkdir()
             pdf.write_bytes(b"existing PDF")
-            process = subprocess.run(
-                ["bash", "-c", release_script()],
-                cwd=root,
-                check=False,
-                capture_output=True,
-                text=True,
-                env={**os.environ, "GITHUB_REF_NAME": "v1/0"},
-            )
-            self.assertEqual(process.returncode, 1, process.stderr)
-            self.assertRegex(
-                process.stderr, r"02_Test/KochenMitKI_v1-0\.md .* the tag v1/0 "
-            )
-            self.assertEqual(list(pdf.parent.iterdir()), [pdf])
-            self.assertEqual(pdf.read_bytes(), b"existing PDF")
+            # A file in the artifact cannot contain these characters, a tag can.
+            for tag in ("v1/0", 'v1"0', "v1<0", "v1>0", "v1|0"):
+                with self.subTest(tag):
+                    process = subprocess.run(
+                        ["bash", "-c", release_script()],
+                        cwd=root,
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                        env={**os.environ, "GITHUB_REF_NAME": tag},
+                    )
+                    self.assertEqual(process.returncode, 1, process.stderr)
+                    self.assertIn("02_Test/KochenMitKI_v1-0.md", process.stderr)
+                    self.assertIn(f"the tag {tag} ", process.stderr)
+                    self.assertEqual(list(pdf.parent.iterdir()), [pdf])
+                    self.assertEqual(pdf.read_bytes(), b"existing PDF")
 
 
 class ImageHandler(http.server.BaseHTTPRequestHandler):

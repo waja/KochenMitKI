@@ -4,7 +4,8 @@ Copy [`REZEPT_TEMPLATE.md`](REZEPT_TEMPLATE.md) into a category directory and fi
 Category directories are named `<number>_<name>`, such as `05_Suppen`, where the number consists
 only of the digits `0` to `9`. Recipes belong directly in them, files in subdirectories are
 ignored. Filenames must be unique across all categories, because the release names the PDFs after
-them.
+them. For the same reason, they must not contain control characters, line breaks or any of `"`, `<`,
+`>`, `:`, `|`, `*`, `?` and `\`, because workflow artifacts reject or change such names.
 The template is the schema: `make check-recipes` compares every recipe with it.
 
 ## Frontmatter
@@ -23,6 +24,7 @@ The template is the schema: `make check-recipes` compares every recipe with it.
 - A time is zero if it consists only of zeros and German units from seconds to days, such as
   `"0 Minuten"`, `"0:00"` or `"0 Std. und 0 Min."`. Every other text is shown, so use `""` instead
   of values such as `"0 Wochen"` or `"0 Minuten (roh)"`.
+- `draft: true` leaves a recipe out of the release PDFs. `index.md` still lists it.
 - `last_modified` is the date of the last change to the ingredients, quantities, times or steps.
   Changes to the structure or added hints do not count.
 - `version` lives only here, not in the filename or the body.
@@ -35,9 +37,9 @@ common LaTeX commands that can load files, such as `\includegraphics`, `\input`,
 `\csname`, even in code. Images from the web are allowed.
 
 The PDFs show LaTeX and math in recipes as plain text and are not built with local images, even if
-the check missed them. Images from the web are downloaded only for a release, so the PDF test of a
-pull request does not find wrong addresses. Use PNG or JPEG files, as a release with an SVG file
-fails.
+the check missed them. Images from the web are downloaded only for a release or a manual run of the
+release workflow, so the PDF test of a pull request does not find wrong addresses. Use PNG or
+JPEG files, as a release with an SVG file fails.
 
 ## Sections
 
