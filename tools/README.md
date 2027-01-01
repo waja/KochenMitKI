@@ -33,7 +33,8 @@ part of `make check`. Without `rsvg-convert`, it skips SVG images outside of pul
 For pull requests, the test runs without network access. Recipes that are not merged yet therefore
 cannot send requests from the runner, and their images from the web are replaced by the
 description. This protects against the content of recipes, not against pull requests that change
-the workflow or the tools. The release for a tag has network access and downloads the images.
+the workflow or the tools. The release for a tag and a manual run have network
+access and download the images.
 
 ### Formatting
 

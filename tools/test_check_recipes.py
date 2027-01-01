@@ -41,7 +41,7 @@ LINT_FILES = (".github/workflows/lint-frontmatter.yml", "tools/tasks.mk")
 def release_script():
     """Return the shell script that builds the PDFs of a release."""
     workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    steps = yaml.safe_load(workflow)["jobs"]["publish_release"]["steps"]
+    steps = yaml.safe_load(workflow)["jobs"]["build_pdfs"]["steps"]
     return next(step["run"] for step in steps if "recipe_list" in step.get("run", ""))
 
 
@@ -55,7 +55,7 @@ class WorkflowTest(unittest.TestCase):
     """The release workflow checks the recipes before it builds PDFs."""
 
     def test_check_before_pdfs(self):
-        """Without a successful check, neither pull requests nor tags build PDFs."""
+        """Without a successful check, no event builds or publishes PDFs."""
         jobs = yaml.safe_load(
             (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         )["jobs"]
@@ -64,25 +64,50 @@ class WorkflowTest(unittest.TestCase):
             jobs["lint-frontmatter"],
             {"uses": "./.github/workflows/lint-frontmatter.yml"},
         )
-        for name, condition in (
-            ("test_pdfs", "github.event_name == 'pull_request'"),
-            ("publish_release", "github.ref_type == 'tag'"),
+        for name, needed, condition in (
+            ("test_pdfs", "lint-frontmatter", "github.event_name == 'pull_request'"),
+            ("build_pdfs", "lint-frontmatter", "github.event_name != 'pull_request'"),
+            ("publish_release", "build_pdfs", "github.event_name == 'push'"),
         ):
             with self.subTest(name):
-                self.assertEqual(jobs[name]["needs"], "lint-frontmatter")
+                self.assertEqual(jobs[name]["needs"], needed)
                 # Functions such as always() would ignore a failed check.
                 self.assertEqual(jobs[name]["if"], condition)
 
+    def test_events(self):
+        """Only tags that start with "v" can reach the release job."""
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        # YAML 1.1 reads the key "on" as true.
+        events = yaml.safe_load(text)[True]
+        self.assertEqual(set(events), {"pull_request", "push", "workflow_dispatch"})
+        self.assertEqual(events["push"], {"tags": ["v*"]})
+
     def test_permissions(self):
-        """The steps that build PDFs get no credentials, pull requests only read."""
+        """The steps that build PDFs get no credentials and can only read."""
         text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         workflow = yaml.safe_load(text)
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        self.assertNotIn("permissions", workflow["jobs"]["test_pdfs"])
         self.assertNotRegex(text, r"secrets|github\.token|GITHUB_TOKEN")
-        for name in ("test_pdfs", "publish_release"):
+        for name in ("test_pdfs", "build_pdfs"):
+            self.assertNotIn("permissions", workflow["jobs"][name])
             checkout = workflow["jobs"][name]["steps"][0]
             self.assertIs(checkout["with"]["persist-credentials"], False)
+
+    def test_artifact(self):
+        """The release job gets all PDFs of the build, including hidden files."""
+        jobs = yaml.safe_load(
+            (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        )["jobs"]
+        upload = jobs["build_pdfs"]["steps"][-1]
+        download, publish = jobs["publish_release"]["steps"]
+        self.assertIn("actions/upload-artifact@", upload["uses"])
+        self.assertIn("actions/download-artifact@", download["uses"])
+        self.assertEqual(upload["with"]["name"], download["with"]["name"])
+        self.assertIs(upload["with"]["include-hidden-files"], True)
+        self.assertIs(upload["with"]["overwrite"], True)
+        self.assertEqual(upload["with"]["path"], "dist/*.pdf")
+        self.assertEqual(download["with"]["path"], "dist")
+        self.assertEqual(publish["with"]["files"], "dist/*.pdf")
 
     def test_network(self):
         """Pull requests build PDFs without a network, releases download images."""
@@ -415,6 +440,15 @@ class FindRecipesTest(unittest.TestCase):
         self.assertTrue(check_filename(Path("01_A/a\rb.md")))
         errors = check_recipe(self.root / names[0], {}, [])
         self.assertIn("rename the file", errors[0])
+
+    def test_hidden_file(self):
+        """The release builds and uploads the PDF of a recipe that starts with a dot."""
+        self.create("01_A/.hidden.md")
+        text = "---\nversion: 1.0\n---\nText\n"
+        (self.root / "01_A/.hidden.md").write_text(text, encoding="utf-8")
+        self.assertEqual(self.select(), ["01_A/.hidden.md"])
+        self.release()
+        self.assertTrue((self.root / "dist/.hidden.pdf").is_file())
 
     def test_drafts(self):
         """The release leaves out drafts and fails if there is no other recipe."""

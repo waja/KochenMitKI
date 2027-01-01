@@ -21,3 +21,17 @@ Diese Rezepte sind Ergebnisse dieses Hobbies.
 - [04 – Mediterran](04_Mediterran/)
 
 <!-- AUTO-GENERATED CATEGORIES: END -->
+
+## Releases
+
+Every [release](https://github.com/waja/KochenMitKI/releases) contains the recipes as PDFs: each
+recipe on its own and the whole collection in one file. The collection starts with the release tag,
+the build date and the version of every included recipe. Recipes with `draft: true` are left out.
+
+- **Publish a release:** Push a new tag that starts with `v`, for example `v1.0`. The workflow
+  [`release.yml`](.github/workflows/release.yml) checks the recipes, builds the PDFs and attaches
+  them to a new release.
+- **Only test the PDFs:** Start the workflow under "Actions" with "Run workflow". The PDFs are then
+  available as the artifact `pdfs` of the workflow run. This does not create a release.
+
+The version of a recipe is independent of the release tag. It changes only with the recipe.

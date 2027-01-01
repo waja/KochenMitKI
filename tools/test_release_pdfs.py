@@ -869,20 +869,22 @@ class FileNameTest(unittest.TestCase):
             pdf = root / "dist/KochenMitKI_v1-0.pdf"
             pdf.parent.mkdir()
             pdf.write_bytes(b"existing PDF")
-            process = subprocess.run(
-                ["bash", "-c", release_script()],
-                cwd=root,
-                check=False,
-                capture_output=True,
-                text=True,
-                env={**os.environ, "GITHUB_REF_NAME": "v1/0"},
-            )
-            self.assertEqual(process.returncode, 1, process.stderr)
-            self.assertRegex(
-                process.stderr, r"02_Test/KochenMitKI_v1-0\.md .* the tag v1/0 "
-            )
-            self.assertEqual(list(pdf.parent.iterdir()), [pdf])
-            self.assertEqual(pdf.read_bytes(), b"existing PDF")
+            # A file in the artifact cannot contain these characters, a tag can.
+            for tag in ("v1/0", 'v1"0', "v1<0", "v1>0", "v1|0"):
+                with self.subTest(tag):
+                    process = subprocess.run(
+                        ["bash", "-c", release_script()],
+                        cwd=root,
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                        env={**os.environ, "GITHUB_REF_NAME": tag},
+                    )
+                    self.assertEqual(process.returncode, 1, process.stderr)
+                    self.assertIn("02_Test/KochenMitKI_v1-0.md", process.stderr)
+                    self.assertIn(f"the tag {tag} ", process.stderr)
+                    self.assertEqual(list(pdf.parent.iterdir()), [pdf])
+                    self.assertEqual(pdf.read_bytes(), b"existing PDF")
 
 
 class ImageHandler(http.server.BaseHTTPRequestHandler):
