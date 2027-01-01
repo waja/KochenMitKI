@@ -30,7 +30,8 @@ the build date and the version of every included recipe. Recipes with `draft: tr
 
 - **Publish a release:** Push a new tag that starts with `v`, for example `v1.0`. The workflow
   [`release.yml`](.github/workflows/release.yml) checks the recipes, builds the PDFs and attaches
-  them to a new release.
+  them to a new release. Do not create the release yourself, and do not move or reuse a tag: the
+  workflow does not change an existing release or draft, and it stops if the tag has moved.
 - **Only test the PDFs:** Start the workflow under "Actions" with "Run workflow". The PDFs are then
   available as the artifact `pdfs` of the workflow run. This does not create a release.
 

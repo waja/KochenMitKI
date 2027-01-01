@@ -45,6 +45,12 @@ def release_script():
     return next(step["run"] for step in steps if "recipe_list" in step.get("run", ""))
 
 
+def guard_script():
+    """Return the shell script that runs directly before a release is published."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    return yaml.safe_load(workflow)["jobs"]["publish_release"]["steps"][-2]["run"]
+
+
 def headings(body):
     """Return the level-1 and level-2 headings that the checker finds."""
     titles, sections = parse_body(body)
@@ -87,7 +93,9 @@ class WorkflowTest(unittest.TestCase):
         text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         workflow = yaml.safe_load(text)
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        self.assertNotRegex(text, r"secrets|github\.token|GITHUB_TOKEN")
+        self.assertNotRegex(text, r"secrets|GITHUB_TOKEN")
+        builds = text[: text.index("\n  publish_release:")]
+        self.assertNotIn("github.token", builds)
         for name in ("test_pdfs", "build_pdfs"):
             self.assertNotIn("permissions", workflow["jobs"][name])
             checkout = workflow["jobs"][name]["steps"][0]
@@ -99,7 +107,7 @@ class WorkflowTest(unittest.TestCase):
             (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         )["jobs"]
         upload = jobs["build_pdfs"]["steps"][-1]
-        download, publish = jobs["publish_release"]["steps"]
+        download, _, publish = jobs["publish_release"]["steps"]
         self.assertIn("actions/upload-artifact@", upload["uses"])
         self.assertIn("actions/download-artifact@", download["uses"])
         self.assertEqual(upload["with"]["name"], download["with"]["name"])
@@ -122,6 +130,127 @@ class WorkflowTest(unittest.TestCase):
             r"(?s)^sudo \S+ unshare --net .*--no-new-privs python3 tools/test_release_pdfs",
         )
         self.assertNotIn("unshare", release_script())
+
+
+class PublishTest(unittest.TestCase):
+    """A release is published once, with the PDFs of the tagged commit."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.git("init", "--quiet")
+        self.git("commit", "--quiet", "--allow-empty", "--message=1")
+        self.built = self.git("rev-parse", "HEAD")
+        # A stand-in for gh that lists the releases in a file and fails without it.
+        gh = self.root / "bin/gh"
+        gh.parent.mkdir()
+        gh.write_text(f"#!/bin/sh\ncat '{self.root}/releases'\n", encoding="utf-8")
+        gh.chmod(0o755)
+        self.list_releases("v0.9", "v1.0.1", "xv1.0")
+
+    def git(self, *arguments):
+        """Run Git in the repository and return its output."""
+        command = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org"]
+        command += ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+        return subprocess.run(
+            [*command, *arguments],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def list_releases(self, *tags):
+        """Set the tags of the existing releases."""
+        text = "".join(f"{tag}\n" for tag in tags)
+        (self.root / "releases").write_text(text, encoding="utf-8")
+
+    def guard(self, tag="v1.0", built=None):
+        """Run the check before publishing and return its error, if it fails."""
+        process = subprocess.run(
+            ["bash", "-c", guard_script()],
+            check=False,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": f"{self.root}/bin:{os.environ['PATH']}",
+                "BUILT_COMMIT": self.built if built is None else built,
+                "GITHUB_REF": f"refs/tags/{tag}",
+                "GITHUB_REF_NAME": tag,
+                "GITHUB_REPOSITORY": self.root.name,
+                "GITHUB_SERVER_URL": f"file://{self.root.parent}",
+            },
+        )
+        return process.stderr or "failed" if process.returncode else None
+
+    def test_new_tag(self):
+        """Lightweight and annotated tags of the built commit are published."""
+        self.git("tag", "v1.0")
+        self.git("tag", "--annotate", "--message=2", "v2/0")
+        # A branch with the same name is not the tag.
+        self.git("commit", "--quiet", "--allow-empty", "--message=2")
+        self.git("branch", "v1.0")
+        self.assertIsNone(self.guard())
+        self.assertIsNone(self.guard("v2/0"))
+        self.list_releases()
+        self.assertIsNone(self.guard())
+
+    def test_existing_release(self):
+        """A published release or a draft is not changed."""
+        self.git("tag", "v1.0")
+        self.list_releases("v1.0", "v0.9")
+        self.assertIn("already exists", self.guard())
+
+    def test_unknown_releases(self):
+        """Without the list of releases, nothing is published."""
+        self.git("tag", "v1.0")
+        (self.root / "releases").unlink()
+        self.assertIsNotNone(self.guard())
+
+    def test_moved_tag(self):
+        """PDFs of another commit than that of the tag are not published."""
+        self.git("tag", "v1.0")
+        self.assertIn("not at the commit", self.guard(built=""))
+        self.git("commit", "--quiet", "--allow-empty", "--message=2")
+        for options in ((), ("--annotate", "--message=2")):
+            self.git("tag", "--force", *options, "v1.0")
+            self.assertIn("not at the commit", self.guard())
+        self.git("tag", "--delete", "v1.0")
+        self.assertIn("not at the commit", self.guard())
+        self.assertIn("not at the commit", self.guard(built=""))
+
+    def test_workflow(self):
+        """The check gets the built commit, and runs of a tag wait for each other."""
+        jobs = yaml.safe_load(
+            (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        )["jobs"]
+        build, publish = jobs["build_pdfs"], jobs["publish_release"]
+        self.assertEqual(
+            publish["concurrency"],
+            {
+                "group": "publish-release-${{ github.ref }}",
+                "cancel-in-progress": False,
+            },
+        )
+        self.assertEqual(
+            build["outputs"], {"commit": "${{ steps.commit.outputs.commit }}"}
+        )
+        step = next(step for step in build["steps"] if step.get("id") == "commit")
+        output = self.root / "output"
+        subprocess.run(
+            ["bash", "-c", step["run"]],
+            cwd=self.root,
+            check=True,
+            env={**os.environ, "GITHUB_OUTPUT": str(output)},
+        )
+        self.assertEqual(output.read_text(encoding="utf-8"), f"commit={self.built}\n")
+        guard, release = publish["steps"][-2:]
+        self.assertEqual(
+            guard["env"]["BUILT_COMMIT"], "${{ needs.build_pdfs.outputs.commit }}"
+        )
+        self.assertNotIn("if", guard)
+        self.assertNotIn("continue-on-error", guard)
+        self.assertNotIn("if", release)
 
 
 class ParseBodyTest(unittest.TestCase):

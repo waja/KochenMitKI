@@ -75,8 +75,15 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: lint-frontmatter
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
     steps:
       - *checkout
+
+      - name: Save the commit of the PDFs for the release job
+        id: commit
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - *install
 
       - name: Collect recipes and build PDFs
@@ -222,6 +229,10 @@ jobs:
     if: github.event_name == 'push'
     needs: build_pdfs
     runs-on: ubuntu-latest
+    # Only one run at a time can publish a tag.
+    concurrency:
+      group: publish-release-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: read
@@ -231,6 +242,32 @@ jobs:
         with:
           name: pdfs
           path: dist
+
+      # An existing release would keep PDFs that this build does not replace.
+      - name: Check that the release is new and the tag has not moved
+        env:
+          BUILT_COMMIT: ${{ needs.build_pdfs.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # The list also contains drafts, for example of a failed upload.
+          releases=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[].tag_name')
+          if grep -Fxq -e "$GITHUB_REF_NAME" <<< "$releases"; then
+            echo "A release or a draft for the tag ${GITHUB_REF_NAME} already exists –" \
+              "aborting. Use a new tag, or delete a draft and run this job again." >&2
+            exit 1
+          fi
+
+          # For an annotated tag, the last line ("^{}") is the commit.
+          tag=$(git ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            "$GITHUB_REF" "${GITHUB_REF}^{}" | tail -n 1 | cut -f 1)
+          if [ -z "$BUILT_COMMIT" ] || [ "$tag" != "$BUILT_COMMIT" ]; then
+            echo "The tag ${GITHUB_REF_NAME} is not at the commit of the PDFs" \
+              "(${BUILT_COMMIT}) any more – aborting." >&2
+            exit 1
+          fi
 
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
