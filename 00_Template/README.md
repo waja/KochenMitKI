@@ -47,7 +47,7 @@ Link to the file of the other recipe with a relative path, such as
 `[Name](../02_Levante/Tahini_Joghurt_Creme.md)`. In the PDF of a recipe, the link opens the PDF of
 the other recipe, which must be in the same directory. In the collection, it leads to the page of
 the recipe. Links to drafts and to other files of the repository become plain text in the PDFs.
-In the PDF of a recipe, this also applies to links to a file name with other characters than
+In the PDF of a recipe, this also applies to links to a filename with other characters than
 ASCII letters, digits, `.`, `_` and `-`.
 
 ## Sections
