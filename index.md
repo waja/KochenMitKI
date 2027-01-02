@@ -16,6 +16,9 @@ Vegetarische Rezeptsammlung · Version 1.0
 
 ### 02 – Levante / Orientalisch
 
+- [Gefüllte Auberginen mit Linsen-Walnuss-Füllung und Tahini-Joghurt-Creme](02_Levante/Gefuellte_Auberginen_Linsen_Walnuss.md)
+  Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linsen-Walnuss-Füllung, Tahini-Joghurt-Creme und Granatapfel.
+
 - [Geröstete Brokkoli-Fenchel-Sellerie-Pfanne mit Halloumi](02_Levante/Geroestete_Brokkoli_Fenchel_Sellerie_Pfanne_mit_Halloumi.md)
   Geröstetes Gemüse mit Bulgur, gebräuntem Halloumi und Zitronen-Tahini-Sauce.
 
