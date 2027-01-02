@@ -903,12 +903,20 @@ class RecipeLinkTest(unittest.TestCase):
 
     def test_links(self):
         """Links work in both PDFs, and those to other files become text."""
-        names = ("01_Test/erstes.md", "02_Test/zweites.md", "02_Test/entwurf.md")
+        names = (
+            "01_Test/erstes.md",
+            "02_Test/Nr #2 100%.md",
+            "02_Test/zweites.md",
+            "02_Test/entwurf.md",
+        )
         text = (
             "\n[VERWEISa](../02_Test/zweites.md) "
             "[VERWEISc](%65rstes.md) [VERWEISb](../02_Test/zweites.md#zutaten)\n\n"
             "[VERWEISd](../02_Test/entwurf.md) [VERWEISe](../README.md) [VERWEISf](fehlt.md)\n\n"
-            "[VERWEISg](https://example.org/zweites.md) [VERWEISh](#zutaten)\n"
+            "[VERWEISg](https://example.org/zweites.md) [VERWEISh](#zutaten)\n\n"
+            # A file with the name of a recipe, and a name that LaTeX would change
+            "[VERWEISi](../notes/zweites.md) [VERWEISj](zweites.md) "
+            "[VERWEISk](../02_Test/Nr%20%232%20100%25.md)\n"
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -919,7 +927,7 @@ class RecipeLinkTest(unittest.TestCase):
             (root / names[0]).write_text(
                 TOTAL.replace("\nText\n", text), encoding="utf-8"
             )
-            (root / names[2]).write_text(
+            (root / names[3]).write_text(
                 TOTAL.replace("---\n", "---\ndraft: true\n", 1), encoding="utf-8"
             )
             process = subprocess.run(
@@ -937,6 +945,19 @@ class RecipeLinkTest(unittest.TestCase):
             collection = root / "dist/KochenMitKI_test.pdf"
             combined = self.links(collection)
             pages = len(pdf_pages(collection))
+            shown = [
+                subprocess.run(
+                    ["pdftotext", str(path), "-"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout
+                for path in (root / "dist/erstes.pdf", collection)
+            ]
+        # Links that become text keep their text.
+        for output in shown:
+            for letter in "defijk":
+                self.assertIn(f"VERWEIS{letter}", output)
         web = {"VERWEISg": "https://example.org/zweites.md"}
         self.assertEqual(
             single,
@@ -948,10 +969,9 @@ class RecipeLinkTest(unittest.TestCase):
                 **web,
             },
         )
-        # The second recipe is on the last page, and the first on the page before.
-        first, second = (
-            f"KochenMitKI_test.html#{pages - 1}",
-            f"KochenMitKI_test.html#{pages}",
+        # Every recipe has one page, and they are the last pages.
+        first, special, second = (
+            f"KochenMitKI_test.html#{pages - offset}" for offset in (2, 1, 0)
         )
         self.assertEqual(
             combined,
@@ -960,6 +980,7 @@ class RecipeLinkTest(unittest.TestCase):
                 "VERWEISb": second,
                 "VERWEISc": first,
                 "VERWEISh": first,
+                "VERWEISk": special,
                 **web,
             },
         )

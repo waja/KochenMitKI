@@ -181,7 +181,7 @@ jobs:
             python3 tools/prepare_recipe.py footer "$file" > pdf_version.tex
             python3 tools/prepare_recipe.py metadata "$file" > pdf_metadata.yaml
             python3 tools/prepare_recipe.py body "$file" > recipe.md
-            pandoc "${options[@]}" \
+            RECIPE_PATH="$file" pandoc "${options[@]}" \
               --metadata-file=pdf_metadata.yaml \
               --include-in-header=pdf_version.tex \
               --include-in-header=pdf_footer.tex \

@@ -1,6 +1,6 @@
 -- Pandoc filter for the release PDFs. It sees every image that Pandoc finds, so unlike
 -- check_recipes.py it does not depend on how the image is written.
--- luacheck: read globals pandoc PANDOC_STATE
+-- luacheck: read globals pandoc
 
 -- Fail for images from the disk, but allow images from the web.
 local function check_image(image)
@@ -20,46 +20,91 @@ local function clean_figure(figure)
   return figure
 end
 
--- The position of every recipe in the release by its file name, which is unique.
+-- Return a path relative to the root of the repository without "." and "..", or nil for
+-- a path outside of the repository.
+local function resolve(path)
+  local parts = {}
+  for part in path:gmatch("[^/]+") do
+    if part == ".." then
+      if #parts == 0 then
+        return nil
+      end
+      table.remove(parts)
+    elseif part ~= "." then
+      table.insert(parts, part)
+    end
+  end
+  return table.concat(parts, "/")
+end
+
+-- The paths of the recipes in the release, and the position of each path, from 0.
 local function read_recipes()
-  local recipes = {}
+  local paths, positions = {}, {}
   local file = io.open("recipe_list.txt", "rb")
   if file then
     local position = 0
     for path in file:read("a"):gmatch("%Z+") do
-      recipes[path:match("[^/]+$")] = position
+      path = resolve(path)
+      paths[position] = path
+      positions[path] = position
       position = position + 1
     end
     file:close()
   end
-  return recipes
+  return paths, positions
 end
 
-local recipes = read_recipes()
+local paths, positions = read_recipes()
 
--- Let links to other recipes lead to their PDF, or to their page in the collection.
--- Other relative links, also to drafts, become text, as the PDFs lack these files.
-local function link_recipe(link)
+-- Let a link in the recipe "source" to another recipe lead to its PDF, or to its page in
+-- the collection. Other relative links, also to drafts, become text, as the PDFs lack
+-- these files.
+local function link_recipe(link, source, collection)
   local target = link.target
   if target:match("^%a[%w+.-]*:") or target:match("^//") or target:match("^#") then
     return nil
   end
-  local name = target:gsub("[?#].*", ""):match("[^/]*$")
-  name = name:gsub("%%(%x%x)", function(code)
+  local path = target:gsub("[?#].*", ""):gsub("%%(%x%x)", function(code)
     return string.char(tonumber(code, 16))
   end)
-  local position = recipes[name]
+  local recipe = source and not path:match("^/") and resolve(source:gsub("[^/]*$", "") .. path)
+  local position = recipe and positions[recipe]
   if not position then
     return link.content
   end
-  -- The release workflow passes one file per recipe, and several for the collection.
-  if #PANDOC_STATE.input_files > 1 then
+  if collection then
     -- Pandoc adds this prefix to the identifiers of each file, see "--file-scope".
     link.target = "#combined__" .. position .. ".md__recipe-start"
-  else
-    link.target = name:gsub("%.md$", ".pdf")
+    return link
   end
+  local name = recipe:match("[^/]+$"):gsub("%.md$", ".pdf")
+  -- LaTeX changes characters such as "#", "%" and spaces in the names of linked files,
+  -- and GitHub renames attachments with spaces or umlauts.
+  if name:match("[^%w._-]") then
+    return link.content
+  end
+  link.target = name
   return link
+end
+
+-- The release workflow sets RECIPE_PATH for the PDF of a single recipe. In the
+-- collection, Pandoc starts the identifier of every div with the file of the recipe, and
+-- each recipe is in a div or starts with one.
+local function link_recipes(doc)
+  local source = os.getenv("RECIPE_PATH")
+  local collection = not source
+  for index, block in ipairs(doc.blocks) do
+    if collection and block.t == "Div" then
+      local position = block.identifier:match("^combined__(%d+)%.md")
+      source = position and paths[tonumber(position)] or source
+    end
+    doc.blocks[index] = block:walk({
+      Link = function(link)
+        return link_recipe(link, source, collection)
+      end,
+    })
+  end
+  return doc
 end
 
 -- Add an empty span with an identifier to the start of a div.
@@ -97,4 +142,7 @@ local function start_page(div)
   return div
 end
 
-return { { Image = check_image, Link = link_recipe, Figure = clean_figure, Div = start_page } }
+return {
+  { Pandoc = link_recipes },
+  { Image = check_image, Figure = clean_figure, Div = start_page },
+}
