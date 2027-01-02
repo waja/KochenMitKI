@@ -2,7 +2,7 @@
 title: "Schnelles Knoblauch-Naan ohne Hefe"
 version: "1.0"
 status: "erste Version"
-last_modified: "2026-12-24"
+last_modified: "2027-01-02"
 lang: "de"
 draft: false
 
@@ -85,11 +85,11 @@ description: "Weiche Fladen mit Backpulver und Joghurt aus der Pfanne, bestriche
 - [ ] Wasser abmessen; zunächst nicht alles auf einmal verwenden.
 - [ ] Knoblauch fein hacken oder pressen.
 - [ ] Petersilie waschen, trocknen und fein hacken.
-- [ ] Butter abwiegen und die Pfanne bereitstellen.
+- [ ] Butter abwiegen.\n- [ ] Die Pfanne bereitstellen.
 
 ## Zubereitung
 
-### 1. Teig
+### 1. Knoblauchbutter\n\n1. Butter vorsichtig schmelzen. Knoblauch und Petersilie einrühren und leicht salzen. Bei niedriger Temperatur warm halten oder beiseitestellen.\n\n### 2. Teig
 
 1. Mehl, Backpulver und Salz in einer Schüssel vermischen.
 2. Joghurt und neutrales Öl dazugeben.
