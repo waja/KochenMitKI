@@ -155,7 +155,8 @@ jobs:
 
           # Recipes are untrusted input. Pandoc reads LaTeX, math and metadata in them as
           # text, so that they cannot read files. The filter rejects local images.
-          # With --file-scope, links and images cannot refer to other recipes.
+          # With --file-scope, recipes cannot define links and images of other recipes.
+          # The filter lets links to the files of other recipes lead to their PDFs.
           from=markdown-raw_tex-raw_attribute-tex_math_dollars-latex_macros
           from+=-yaml_metadata_block-pandoc_title_block
           options=(
@@ -180,7 +181,7 @@ jobs:
             python3 tools/prepare_recipe.py footer "$file" > pdf_version.tex
             python3 tools/prepare_recipe.py metadata "$file" > pdf_metadata.yaml
             python3 tools/prepare_recipe.py body "$file" > recipe.md
-            pandoc "${options[@]}" \
+            RECIPE_PATH="$file" pandoc "${options[@]}" \
               --metadata-file=pdf_metadata.yaml \
               --include-in-header=pdf_version.tex \
               --include-in-header=pdf_footer.tex \
@@ -202,7 +203,7 @@ jobs:
           while IFS= read -r -d '' file; do
             part="combined/${#parts[@]}.md"
             {
-              printf '::: newpage\n:::\n\n'
+              printf '::: {#recipe-start .newpage}\n:::\n\n'
               python3 tools/prepare_recipe.py body "$file"
             } > "$part"
             parts+=("$part")

@@ -887,6 +887,105 @@ class FileNameTest(unittest.TestCase):
                     self.assertEqual(pdf.read_bytes(), b"existing PDF")
 
 
+class RecipeLinkTest(unittest.TestCase):
+    """Links to other recipes lead to their PDF or to their page in the collection."""
+
+    def links(self, path):
+        """Return the targets of the links in the text, by their text."""
+        process = subprocess.run(
+            ["pdftohtml", "-xml", "-i", "-stdout", str(path)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        links = re.findall(r'<a href="(.*?)">(VERWEIS\w+) *</a>', process.stdout)
+        return {text: target for target, text in links}
+
+    def test_links(self):
+        """Links work in both PDFs, and those to other files become text."""
+        names = (
+            "01_Test/erstes.md",
+            "02_Test/Nr #2 100%.md",
+            "02_Test/zweites.md",
+            "02_Test/entwurf.md",
+        )
+        text = (
+            "\n[VERWEISa](../02_Test/zweites.md) "
+            "[VERWEISc](%65rstes.md) [VERWEISb](../02_Test/zweites.md#zutaten)\n\n"
+            "[VERWEISd](../02_Test/entwurf.md) [VERWEISe](../README.md) [VERWEISf](fehlt.md)\n\n"
+            "[VERWEISg](https://example.org/zweites.md) [VERWEISh](#zutaten)\n\n"
+            # A file with the name of a recipe, and a name that LaTeX would change
+            "[VERWEISi](../notes/zweites.md) [VERWEISj](zweites.md) "
+            "[VERWEISk](../02_Test/Nr%20%232%20100%25.md)\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "tools").symlink_to(ROOT / "tools")
+            for name in names:
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).write_text(TOTAL, encoding="utf-8")
+            (root / names[0]).write_text(
+                TOTAL.replace("\nText\n", text), encoding="utf-8"
+            )
+            (root / names[3]).write_text(
+                TOTAL.replace("---\n", "---\ndraft: true\n", 1), encoding="utf-8"
+            )
+            process = subprocess.run(
+                ["bash", "-c", release_script()],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                text=True,
+                env={**os.environ, "GITHUB_REF_NAME": "test"},
+            )
+            self.assertEqual(process.returncode, 0, process.stderr)
+            # LaTeX warns about links without a target.
+            self.assertNotRegex(process.stderr, r"Hyper\s+reference")
+            single = self.links(root / "dist/erstes.pdf")
+            collection = root / "dist/KochenMitKI_test.pdf"
+            combined = self.links(collection)
+            pages = len(pdf_pages(collection))
+            shown = [
+                subprocess.run(
+                    ["pdftotext", str(path), "-"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout
+                for path in (root / "dist/erstes.pdf", collection)
+            ]
+        # Links that become text keep their text.
+        for output in shown:
+            for letter in "defijk":
+                self.assertIn(f"VERWEIS{letter}", output)
+        web = {"VERWEISg": "https://example.org/zweites.md"}
+        self.assertEqual(
+            single,
+            {
+                "VERWEISa": "zweites.pdf",
+                "VERWEISb": "zweites.pdf",
+                "VERWEISc": "erstes.pdf",
+                "VERWEISh": "erstes.html#1",
+                **web,
+            },
+        )
+        # Every recipe has one page, and they are the last pages.
+        first, special, second = (
+            f"KochenMitKI_test.html#{pages - offset}" for offset in (2, 1, 0)
+        )
+        self.assertEqual(
+            combined,
+            {
+                "VERWEISa": second,
+                "VERWEISb": second,
+                "VERWEISc": first,
+                "VERWEISh": first,
+                "VERWEISk": special,
+                **web,
+            },
+        )
+
+
 class ImageHandler(http.server.BaseHTTPRequestHandler):
     """Serve an image, or redirect to that image or to a local file."""
 

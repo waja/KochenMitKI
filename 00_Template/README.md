@@ -41,6 +41,15 @@ the check missed them. Images from the web are downloaded only for a release or 
 release workflow, so the PDF test of a pull request does not find wrong addresses. Use PNG or
 JPEG files, as a release with an SVG file fails.
 
+## Links to other recipes
+
+Link to the file of the other recipe with a relative path, such as
+`[Name](../02_Levante/Tahini_Joghurt_Creme.md)`. In the PDF of a recipe, the link opens the PDF of
+the other recipe, which must be in the same directory. In the collection, it leads to the page of
+the recipe. Links to drafts and to other files of the repository become plain text in the PDFs.
+In the PDF of a recipe, this also applies to links to a filename with other characters than
+ASCII letters, digits, `.`, `_` and `-`.
+
 ## Sections
 
 The order is fixed. Leave out optional sections that a dish does not need, instead of keeping
