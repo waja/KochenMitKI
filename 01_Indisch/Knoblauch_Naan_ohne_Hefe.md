@@ -47,7 +47,7 @@ based_on: []
 tested: true
 test_count: 1
 rating: 0
-notes: "Vegan mit ungesüßtem Sojajoghurt und veganer Butter; Soja ist nur mit Sojajoghurt enthalten, je nach Produkt auch in veganer Butter."
+notes: "Vegan mit ungesüßtem Sojajoghurt und veganer Butter; Soja ist in Sojajoghurt und je nach Produkt in veganer Butter enthalten."
 
 description: "Weiche Fladen mit Backpulver und Joghurt aus der Pfanne, bestrichen mit Knoblauch-Petersilien-Butter."
 ---
