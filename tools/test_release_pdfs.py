@@ -887,6 +887,78 @@ class FileNameTest(unittest.TestCase):
                     self.assertEqual(pdf.read_bytes(), b"existing PDF")
 
 
+class RecipeLinkTest(unittest.TestCase):
+    """Links to other recipes lead to their PDF or to their page in the collection."""
+
+    def links(self, path):
+        """Return the targets of the links in the text, by their text."""
+        process = subprocess.run(
+            ["pdftohtml", "-xml", "-i", "-stdout", str(path)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        links = re.findall(r'<a href="(.*?)">(LINK\w+) *</a>', process.stdout)
+        return {text: target for target, text in links}
+
+    def test_links(self):
+        """Links work in both PDFs, and those to other files become text."""
+        names = ("01_Test/erstes.md", "02_Test/zweites.md", "02_Test/entwurf.md")
+        text = (
+            "\n[LINKa](../02_Test/zweites.md) "
+            "[LINKc](%65rstes.md) [LINKb](../02_Test/zweites.md#zutaten)\n\n"
+            "[LINKd](../02_Test/entwurf.md) [LINKe](../README.md) [LINKf](fehlt.md)\n\n"
+            "[LINKg](https://example.org/zweites.md) [LINKh](#zutaten)\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "tools").symlink_to(ROOT / "tools")
+            for name in names:
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).write_text(TOTAL, encoding="utf-8")
+            (root / names[0]).write_text(
+                TOTAL.replace("\nText\n", text), encoding="utf-8"
+            )
+            (root / names[2]).write_text(
+                TOTAL.replace("---\n", "---\ndraft: true\n", 1), encoding="utf-8"
+            )
+            process = subprocess.run(
+                ["bash", "-c", release_script()],
+                cwd=root,
+                check=False,
+                capture_output=True,
+                text=True,
+                env={**os.environ, "GITHUB_REF_NAME": "test"},
+            )
+            self.assertEqual(process.returncode, 0, process.stderr)
+            # LaTeX warns about links without a target.
+            self.assertNotRegex(process.stderr, r"Hyper\s+reference")
+            single = self.links(root / "dist/erstes.pdf")
+            collection = root / "dist/KochenMitKI_test.pdf"
+            combined = self.links(collection)
+            pages = len(pdf_pages(collection))
+        web = {"LINKg": "https://example.org/zweites.md"}
+        self.assertEqual(
+            single,
+            {
+                "LINKa": "zweites.pdf",
+                "LINKb": "zweites.pdf",
+                "LINKc": "erstes.pdf",
+                "LINKh": "erstes.html#1",
+                **web,
+            },
+        )
+        # The second recipe is on the last page, and the first on the page before.
+        first, second = (
+            f"KochenMitKI_test.html#{pages - 1}",
+            f"KochenMitKI_test.html#{pages}",
+        )
+        self.assertEqual(
+            combined,
+            {"LINKa": second, "LINKb": second, "LINKc": first, "LINKh": first, **web},
+        )
+
+
 class ImageHandler(http.server.BaseHTTPRequestHandler):
     """Serve an image, or redirect to that image or to a local file."""
 
