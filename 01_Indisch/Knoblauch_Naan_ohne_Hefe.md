@@ -99,10 +99,6 @@ description: "Weiche Fladen mit Backpulver und Joghurt aus der Pfanne, bestriche
 6. Teig in 4–5 gleich große Portionen teilen, zu Kugeln formen und abgedeckt weitere 5 Minuten entspannen lassen.
 7. Jede Kugel auf wenig Mehl oval und etwa 3–4 mm dick ausrollen.
 
-### 2. Knoblauchbutter
-
-1. Butter vorsichtig schmelzen. Knoblauch und Petersilie einrühren und leicht salzen. Beiseitestellen.
-
 ### 3. Backen und bestreichen
 
 1. Eine schwere Pfanne ohne Öl kräftig erhitzen.
