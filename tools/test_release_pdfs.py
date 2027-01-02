@@ -898,17 +898,17 @@ class RecipeLinkTest(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        links = re.findall(r'<a href="(.*?)">(LINK\w+) *</a>', process.stdout)
+        links = re.findall(r'<a href="(.*?)">(VERWEIS\w+) *</a>', process.stdout)
         return {text: target for target, text in links}
 
     def test_links(self):
         """Links work in both PDFs, and those to other files become text."""
         names = ("01_Test/erstes.md", "02_Test/zweites.md", "02_Test/entwurf.md")
         text = (
-            "\n[LINKa](../02_Test/zweites.md) "
-            "[LINKc](%65rstes.md) [LINKb](../02_Test/zweites.md#zutaten)\n\n"
-            "[LINKd](../02_Test/entwurf.md) [LINKe](../README.md) [LINKf](fehlt.md)\n\n"
-            "[LINKg](https://example.org/zweites.md) [LINKh](#zutaten)\n"
+            "\n[VERWEISa](../02_Test/zweites.md) "
+            "[VERWEISc](%65rstes.md) [VERWEISb](../02_Test/zweites.md#zutaten)\n\n"
+            "[VERWEISd](../02_Test/entwurf.md) [VERWEISe](../README.md) [VERWEISf](fehlt.md)\n\n"
+            "[VERWEISg](https://example.org/zweites.md) [VERWEISh](#zutaten)\n"
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -937,14 +937,14 @@ class RecipeLinkTest(unittest.TestCase):
             collection = root / "dist/KochenMitKI_test.pdf"
             combined = self.links(collection)
             pages = len(pdf_pages(collection))
-        web = {"LINKg": "https://example.org/zweites.md"}
+        web = {"VERWEISg": "https://example.org/zweites.md"}
         self.assertEqual(
             single,
             {
-                "LINKa": "zweites.pdf",
-                "LINKb": "zweites.pdf",
-                "LINKc": "erstes.pdf",
-                "LINKh": "erstes.html#1",
+                "VERWEISa": "zweites.pdf",
+                "VERWEISb": "zweites.pdf",
+                "VERWEISc": "erstes.pdf",
+                "VERWEISh": "erstes.html#1",
                 **web,
             },
         )
@@ -955,7 +955,13 @@ class RecipeLinkTest(unittest.TestCase):
         )
         self.assertEqual(
             combined,
-            {"LINKa": second, "LINKb": second, "LINKc": first, "LINKh": first, **web},
+            {
+                "VERWEISa": second,
+                "VERWEISb": second,
+                "VERWEISc": first,
+                "VERWEISh": first,
+                **web,
+            },
         )
 
 
