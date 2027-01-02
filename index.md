@@ -14,6 +14,9 @@ Vegetarische Rezeptsammlung · Version 1.0
 - [Indisches Sellerie-Masala](01_Indisch/Indisches_Sellerie_Masala.md)
   Cremiges Gemüse-Curry mit Sellerie, Pilzen, Lauch, Kokosmilch und Garam Masala.
 
+- [Paneer Makhani mit Cashew-Tomatensauce](01_Indisch/Paneer_Makhani_Cashew_Tomatensauce.md)
+  Goldbraun gebratener Paneer in cremiger Tomaten-Cashew-Sauce mit Garam Masala und Kasuri Methi.
+
 ### 02 – Levante / Orientalisch
 
 - [Gefüllte Auberginen mit Linsen-Walnuss-Füllung und Tahini-Joghurt-Creme](02_Levante/Gefuellte_Auberginen_Linsen_Walnuss.md)
