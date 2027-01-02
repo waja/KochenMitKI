@@ -90,6 +90,7 @@ check-recipes:
 		"pip install $(PIP_FLAGS) yamllint==$(YAMLLINT_VERSION) \
 		   markdown-it-py==$(MARKDOWN_IT_VERSION) && \
 		 python tools/test_check_recipes.py && \
+		 python tools/test_build_site.py && \
 		 python tools/check_recipes.py"
 
 # ---------- textlint ----------

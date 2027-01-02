@@ -41,6 +41,26 @@ access and download the images.
 - `make format` – Format all files with Prettier
 - `make check-fmt` – Verify formatting without writing changes
 
+### Site
+
+`python3 tools/build_site.py OUTPUT_DIR` builds the site from the recipes and the templates in
+`site/`. The directory must not contain a site yet. It needs PyYAML and markdown-it-py. `make check-recipes` also runs its tests.
+
+GitHub Pages has only one site per repository, and every deployment replaces it. `pages.yml`
+therefore always builds both versions, after a merge into `development` and after a release:
+
+- `/` – recipes of the latest release, with links to its PDFs. Without a release, it redirects to
+  `/development/`.
+- `/development/` – recipes of the branch `development`, with a notice
+
+Both versions use the templates of `development`. The repository setting "Pages" needs the source
+"GitHub Actions". For pull requests, the workflow only builds the site.
+
+The build fails if the latest release has no PDF for one of its recipes. The site then keeps its
+last state. Deleting or editing a release does not start the workflow, so start it manually on
+`development` then.
+A prerelease never becomes the latest release.
+
 ### Combined
 
 - `make check` – Run `lint-md` and `check-fmt` together

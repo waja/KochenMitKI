@@ -11,6 +11,10 @@ noch im Vorrat habe. Mithilfe meiner Vorlieben bekomme ich dann genug Vorschläg
 könnte, welche ich auch selbst gut beeinflussen kann.
 Diese Rezepte sind Ergebnisse dieses Hobbies.
 
+Zum Kochen gibt es die Rezepte auch als [Webseite](https://waja.github.io/KochenMitKI/) mit Suche.
+Neue Rezepte stehen vor dem nächsten Release schon im
+[Entwicklungsstand](https://waja.github.io/KochenMitKI/development/).
+
 ## Kategorien
 
 <!-- AUTO-GENERATED CATEGORIES: START -->
