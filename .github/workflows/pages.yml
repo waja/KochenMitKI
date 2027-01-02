@@ -1,0 +1,120 @@
+name: Publish the website
+
+on:
+  # Only builds the website
+  pull_request:
+    paths: &paths
+      - "[0-9]*_*/**"
+      - ".github/workflows/pages.yml"
+      - "bin/make_index.py"
+      - "site/**"
+      - "tools/build_site.py"
+      - "tools/check_recipes.py"
+      - "tools/prepare_recipe.py"
+      - "tools/tasks.mk"
+  push:
+    branches:
+      - development
+    paths: *paths
+  # The PDFs of a release exist only after this workflow. It creates the release with
+  # GITHUB_TOKEN, so the event "release" does not start other workflows.
+  workflow_run:
+    workflows:
+      - Create a release with changelog and PDFs
+    types:
+      - completed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A deployment replaces the whole site, so only one may run. A waiting run is cancelled by the
+# next one in its group, so runs that publish nothing must not be in the same group. Every run
+# builds the newest state when it starts, so the last one never publishes an older state.
+concurrency:
+  group: >-
+    pages-${{ (github.ref != 'refs/heads/development' || github.event_name == 'workflow_run' &&
+    (github.event.workflow_run.event != 'push' ||
+    github.event.workflow_run.conclusion != 'success')) && github.run_id || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: "🌐 Build website"
+    # The release workflow also runs for pull requests, which must not be published.
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.ref == 'refs/heads/development' && (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Not the commit of the event, which can be outdated when a waiting run starts
+          ref: ${{ github.event_name == 'pull_request' && github.ref || 'development' }}
+          persist-credentials: false
+
+      - name: Find the latest release
+        id: release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release list --limit 1000 --exclude-drafts --json tagName,isLatest \
+            --jq '.[] | select(.isLatest) | .tagName')
+          if [ -n "$tag" ]; then
+            gh release view "$tag" --json assets > assets.json
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the latest release
+        if: steps.release.outputs.tag != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          path: release
+          persist-credentials: false
+
+      - name: Install PyYAML and markdown-it-py
+        run: |
+          set -euo pipefail
+          ver=$(awk -F= '/^MARKDOWN_IT_VERSION=/{print $2; exit}' tools/tasks.mk)
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install pyyaml "markdown-it-py==${ver}"
+
+      - name: Build both versions
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python="$RUNNER_TEMP/venv/bin/python"
+          "$python" tools/build_site.py _site/development --development
+          if [ -n "$TAG" ]; then
+            "$python" tools/build_site.py _site --recipes release --assets assets.json \
+              --repository-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" --release-tag "$TAG"
+          else
+            cp site/redirect.html _site/index.html
+          fi
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+          # A recipe file can start with a dot.
+          include-hidden-files: true
+
+  deploy:
+    name: "🚀 Deploy website"
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

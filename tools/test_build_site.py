@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import unquote
 
+import yaml
 from build_site import (
     build,
     pdf_links,
@@ -373,6 +374,39 @@ class BuildTest(unittest.TestCase):
             {page.name for page in self.site.glob("*.html")},
             {"index.html", "Rezept.html"},
         )
+
+
+class WorkflowTest(unittest.TestCase):
+    """The website is published after a release, but not for pull requests."""
+
+    def test_permissions(self):
+        """Only the deployment can write, and it skips pull requests."""
+        text = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
+        workflow = yaml.safe_load(text)
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        build_job, deploy = workflow["jobs"]["build"], workflow["jobs"]["deploy"]
+        self.assertNotIn("permissions", build_job)
+        self.assertEqual(deploy["permissions"], {"pages": "write", "id-token": "write"})
+        self.assertEqual(deploy["if"], "github.event_name != 'pull_request'")
+        self.assertEqual(deploy["needs"], "build")
+
+    def test_hidden_files(self):
+        """The page of a recipe can start with a dot and must be published."""
+        text = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
+        upload = yaml.safe_load(text)["jobs"]["build"]["steps"][-1]
+        self.assertIn("upload-pages-artifact", upload["uses"])
+        self.assertIs(upload["with"]["include-hidden-files"], True)
+
+    def test_release_workflow_name(self):
+        """GitHub ignores an unknown workflow name without an error."""
+        pages, release = (
+            yaml.safe_load(
+                (ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8")
+            )
+            for name in ("pages", "release")
+        )
+        # YAML 1.1 reads the key "on" as true.
+        self.assertEqual(pages[True]["workflow_run"]["workflows"], [release["name"]])
 
 
 if __name__ == "__main__":
