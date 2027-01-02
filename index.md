@@ -14,6 +14,9 @@ Vegetarische Rezeptsammlung · Version 1.0
 - [Indisches Sellerie-Masala](01_Indisch/Indisches_Sellerie_Masala.md)
   Cremiges Gemüse-Curry mit Sellerie, Pilzen, Lauch, Kokosmilch und Garam Masala.
 
+- [Schnelles Knoblauch-Naan ohne Hefe](01_Indisch/Knoblauch_Naan_ohne_Hefe.md)
+  Weiche Fladen mit Backpulver und Joghurt aus der Pfanne, bestrichen mit Knoblauch-Petersilien-Butter.
+
 - [Paneer Makhani mit Cashew-Tomatensauce](01_Indisch/Paneer_Makhani_Cashew_Tomatensauce.md)
   Goldbraun gebratener Paneer in cremiger Tomaten-Cashew-Sauce mit Garam Masala und Kasuri Methi.
 
