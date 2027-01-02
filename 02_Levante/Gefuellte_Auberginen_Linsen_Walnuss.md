@@ -35,10 +35,12 @@ vegetarian: true
 vegan: false
 gluten_free: false
 allergens:
+  - Gluten
   - Milch
   - Schalenfrüchte
   - Sellerie
   - Sesam
+  - Soja
 
 leftover_friendly: false
 uses_leftovers: []
@@ -51,7 +53,7 @@ based_on: []
 tested: true
 test_count: 1
 rating: 0
-notes: "Vegan mit pflanzlichem Joghurt in der Tahini-Creme. Gemüsebrühe kann je nach Produkt Sellerie und Gluten enthalten; glutenfrei mit Wasser oder glutenfreier Gemüsebrühe."
+notes: "Vegan mit pflanzlichem Joghurt in der Tahini-Creme; Soja ist nur mit Sojajoghurt enthalten. Gemüsebrühe kann je nach Produkt Sellerie und Gluten enthalten; glutenfrei mit Wasser oder glutenfreier Gemüsebrühe."
 
 description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linsen-Walnuss-Füllung, Tahini-Joghurt-Creme und Granatapfel."
 ---
@@ -75,7 +77,7 @@ description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linse
 | 2 EL          | Olivenöl für die Füllung                                |
 | etwas         | Olivenöl zum Bestreichen der Auberginen                 |
 | ca. 300 ml    | Gemüsebrühe ohne Salz oder Wasser zum Kochen der Linsen |
-| 100–150 ml    | Gemüsebrühe für die Füllung                             |
+| 100–150 ml    | Gemüsebrühe oder Wasser für die Füllung                 |
 | 1–2 EL        | Zitronensaft                                            |
 
 ### Gewürze für die Füllung
@@ -129,7 +131,7 @@ description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linse
 2. Knoblauch dazugeben und etwa 1 Minute mitbraten.
 3. Tomatenmark einrühren und kurz anrösten.
 4. Kreuzkümmel, Koriander, edelsüßes und geräuchertes Paprikapulver, Kurkuma, Zimt, Chiliflocken und schwarzen Pfeffer einrühren und etwa 30 Sekunden unter Rühren rösten.
-5. Linsen und geröstete Walnüsse unterheben. Etwa 100–150 ml Gemüsebrühe zugeben und 3–5 Minuten köcheln lassen. Die Füllung soll saftig, aber nicht suppig sein.
+5. Linsen und geröstete Walnüsse unterheben. Etwa 100–150 ml Gemüsebrühe oder Wasser zugeben und 3–5 Minuten köcheln lassen. Die Füllung soll saftig, aber nicht suppig sein.
 6. Zitronensaft einrühren und mit Salz, Pfeffer und bei Bedarf weiteren Gewürzen kräftig abschmecken.
 
 ### 2. Auberginen backen
@@ -158,6 +160,7 @@ description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linse
 
 ## Tipps & Tricks
 
+- Glutenfrei mit Wasser oder glutenfreier Gemüsebrühe.
 - Die getestete Füllungsmenge reicht für etwa 3 Auberginen. Nicht pauschal für 5–6 Auberginen kalkulieren.
 - Linsen bissfest garen, damit die Füllung Struktur behält.
 - Walnüsse vorab rösten; das intensiviert ihr Aroma.

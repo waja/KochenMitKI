@@ -34,6 +34,7 @@ gluten_free: true
 allergens:
   - Milch
   - Sesam
+  - Soja
 
 leftover_friendly: false
 uses_leftovers: []
@@ -46,7 +47,7 @@ based_on: []
 tested: true
 test_count: 1
 rating: 0
-notes: "Beim Weihnachtsessen sehr positiv bewertet („mega“), noch ohne Punktzahl. Vegan mit ungesüßtem Sojajoghurt; dann enthält die Creme Soja statt Milch."
+notes: "Beim Weihnachtsessen sehr positiv bewertet („mega“), noch ohne Punktzahl. Vegan mit ungesüßtem Sojajoghurt; Soja ist nur dann enthalten, Milch nur mit Naturjoghurt."
 
 description: "Kräftige, schnell gerührte Creme aus Tahini, Joghurt, Zitrone und viel Knoblauch als Dip oder Sauce."
 ---

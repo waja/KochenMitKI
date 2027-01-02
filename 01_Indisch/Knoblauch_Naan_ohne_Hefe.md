@@ -34,6 +34,7 @@ gluten_free: false
 allergens:
   - Gluten
   - Milch
+  - Soja
 
 leftover_friendly: false
 uses_leftovers: []
@@ -46,7 +47,7 @@ based_on: []
 tested: true
 test_count: 1
 rating: 0
-notes: "Vegan mit ungesüßtem Sojajoghurt und veganer Butter; dann enthält das Naan Soja statt Milch."
+notes: "Vegan mit ungesüßtem Sojajoghurt und veganer Butter; Soja ist nur mit Sojajoghurt enthalten, je nach Produkt auch in veganer Butter."
 
 description: "Weiche Fladen mit Backpulver und Joghurt aus der Pfanne, bestrichen mit Knoblauch-Petersilien-Butter."
 ---
@@ -98,17 +99,17 @@ description: "Weiche Fladen mit Backpulver und Joghurt aus der Pfanne, bestriche
 6. Teig in 4–5 gleich große Portionen teilen, zu Kugeln formen und abgedeckt weitere 5 Minuten entspannen lassen.
 7. Jede Kugel auf wenig Mehl oval und etwa 3–4 mm dick ausrollen.
 
-### 2. Backen
+### 2. Knoblauchbutter
+
+1. Butter vorsichtig schmelzen. Knoblauch und Petersilie einrühren und leicht salzen. Beiseitestellen.
+
+### 3. Backen und bestreichen
 
 1. Eine schwere Pfanne ohne Öl kräftig erhitzen.
 2. Einen Fladen in die trockene Pfanne legen und backen, bis sich Blasen bilden und die Unterseite braune Stellen bekommt.
 3. Wenden und die zweite Seite ebenfalls etwa 1–2 Minuten backen. Nicht zu lange backen, damit das Naan weich bleibt.
-
-### 3. Mit Knoblauchbutter bestreichen
-
-1. Butter vorsichtig schmelzen. Knoblauch und Petersilie einrühren und leicht salzen.
-2. Die noch heißen Fladen direkt nach dem Backen großzügig mit der Knoblauchbutter bestreichen.
-3. Fertige Fladen unter einem sauberen Küchentuch stapeln, damit sie warm und weich bleiben.
+4. Den noch heißen Fladen direkt nach dem Backen großzügig mit der Knoblauchbutter bestreichen.
+5. Fertige Fladen unter einem sauberen Küchentuch stapeln, damit sie warm und weich bleiben.
 
 ## Beilagen
 
