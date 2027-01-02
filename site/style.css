@@ -1,0 +1,316 @@
+/* Only system fonts, so that the site loads nothing from other hosts. */
+:root {
+  color-scheme: light dark;
+
+  --page: light-dark(#fff, #17131a);
+  --ink: light-dark(#231528, #f3ecf5);
+  --line: light-dark(#ddd3e0, #433849);
+  --color-0: light-dark(#f8cf5c, #5a4307);
+  --color-1: light-dark(#f3a9a0, #6b2430);
+  --color-2: light-dark(#bddb8d, #30491a);
+  --color-3: light-dark(#f7b27a, #6b3512);
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font:
+    1.0625rem/1.55 system-ui,
+    sans-serif;
+  overflow-wrap: break-word;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.9rem, 6vw, 3.2rem);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  hyphens: auto;
+  text-wrap: balance;
+}
+
+h2 {
+  margin: 0 0 0.8rem;
+  font-size: 1.6rem;
+  line-height: 1.15;
+}
+
+h3 {
+  margin: 1.6rem 0 0.4rem;
+  font-size: 1.1rem;
+}
+
+.band,
+.hero {
+  padding: clamp(1.5rem, 4vw, 3rem) max(1.1rem, calc((100% - 68rem) / 2));
+}
+
+[data-color="0"] {
+  background: var(--color-0);
+}
+
+[data-color="1"] {
+  background: var(--color-1);
+}
+
+[data-color="2"] {
+  background: var(--color-2);
+}
+
+[data-color="3"] {
+  background: var(--color-3);
+}
+
+nav {
+  margin-bottom: 1.2rem;
+}
+
+nav a {
+  display: inline-block;
+  padding-block: 0.5rem;
+  font-weight: 600;
+}
+
+header > p {
+  max-width: 42rem;
+}
+
+footer {
+  border-top: 1px solid var(--line);
+}
+
+footer a {
+  display: inline-block;
+  margin-right: 1rem;
+}
+
+.notice {
+  margin: 0;
+  padding: 0.5rem 1.1rem;
+  background: #f6c945;
+  color: #231528;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Start page */
+.hero {
+  display: grid;
+  align-items: center;
+  gap: 1rem 3rem;
+  background: #33183d;
+  color: #fff;
+}
+
+.hero p {
+  max-width: 32rem;
+}
+
+.hero svg {
+  overflow: visible;
+  width: 100%;
+  max-width: 26rem;
+  max-height: 15rem;
+  margin: auto;
+  order: -1;
+}
+
+.hero label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-weight: 600;
+}
+
+.hero input {
+  width: 100%;
+  max-width: 26rem;
+  min-height: 3rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #231528;
+  color-scheme: light;
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.hero :focus-visible {
+  outline-color: #f6c945;
+}
+
+.recipe ol,
+.recipe ul {
+  margin: 0;
+  padding-left: 1.4rem;
+}
+
+section.band > ul {
+  display: grid;
+  gap: 1.4rem 3rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+section.band > ul a {
+  display: block;
+  font-size: 1.2rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+section.band > ul p {
+  margin: 0.3rem 0 0.1rem;
+}
+
+small {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* Recipe page */
+dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 2rem;
+  margin: 1.2rem 0 0;
+}
+
+dt {
+  font-size: 0.9rem;
+}
+
+dd {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.recipe {
+  display: flow-root;
+}
+
+.recipe > section {
+  margin-bottom: 2.4rem;
+}
+
+.recipe li {
+  margin-block: 0.6rem;
+}
+
+.recipe li:has(> label, > p > label) {
+  margin-left: -1.4rem;
+  list-style: none;
+}
+
+.recipe label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.7rem;
+  padding-block: 0.3rem;
+}
+
+.recipe label:has(:checked) {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+.recipe input {
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: 0.1rem 0 0;
+  accent-color: #7a3f8f;
+}
+
+.recipe img {
+  max-width: 100%;
+  height: auto;
+}
+
+.recipe pre {
+  white-space: pre-wrap;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+/* The columns are clear without their headings, but screen readers use them. */
+.ingredients thead {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+th {
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: bottom;
+}
+
+td {
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+td + td {
+  overflow-wrap: anywhere;
+}
+
+td:first-child {
+  width: 40%;
+  padding-right: 1rem;
+  font-weight: 600;
+}
+
+@media (width >= 48rem) {
+  .hero,
+  section.band > ul {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .hero svg {
+    max-height: none;
+    order: 0;
+  }
+
+  /* Ingredients stay beside all other sections. */
+  .recipe > section {
+    margin-left: 44%;
+  }
+
+  .recipe > .aside {
+    float: left;
+    width: 38%;
+    margin-left: 0;
+  }
+}
+
+@media print {
+  nav,
+  footer a {
+    display: none;
+  }
+}

@@ -6,8 +6,12 @@ on:
       - "**/*.md"
       - ".yamllint"
       - ".github/workflows/lint-frontmatter.yml"
+      - ".github/workflows/pages.yml"
       - ".github/workflows/release.yml"
       - "bin/make_index.py"
+      - "site/**"
+      - "tools/build_site.py"
+      - "tools/test_build_site.py"
       - "tools/yamllint-recipes.sh"
       - "tools/check_recipes.py"
       - "tools/prepare_recipe.py"
@@ -18,8 +22,12 @@ on:
       - "**/*.md"
       - ".yamllint"
       - ".github/workflows/lint-frontmatter.yml"
+      - ".github/workflows/pages.yml"
       - ".github/workflows/release.yml"
       - "bin/make_index.py"
+      - "site/**"
+      - "tools/build_site.py"
+      - "tools/test_build_site.py"
       - "tools/yamllint-recipes.sh"
       - "tools/check_recipes.py"
       - "tools/prepare_recipe.py"
@@ -66,6 +74,9 @@ jobs:
 
       - name: Test the recipe check
         run: python tools/test_check_recipes.py
+
+      - name: Test the website
+        run: python tools/test_build_site.py
 
       - name: Check recipes against the template
         run: python tools/check_recipes.py

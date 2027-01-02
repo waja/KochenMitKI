@@ -223,6 +223,16 @@ def find_images(body):
     return images + parser.images
 
 
+def check_nested_sections(body):
+    """Reject sections in lists and quotes, as the site cannot leave them out."""
+    tokens = MarkdownIt("commonmark").parse(body)
+    return [
+        f"section '{tokens[index + 1].content}' must not be in a list or quote"
+        for index, token in enumerate(tokens)
+        if token.type == "heading_open" and token.tag == "h2" and token.level
+    ]
+
+
 def check_local_files(body):
     """Reject local images and common LaTeX commands that can load files.
 
@@ -267,6 +277,7 @@ def check_recipe(path, schema, allowed):
         + check_frontmatter(meta, schema)
         + check_body(meta.get("title"), *parse_body(body), allowed)
         + check_local_files(body)
+        + check_nested_sections(body)
     )
 
 

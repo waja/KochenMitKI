@@ -18,6 +18,7 @@ from check_recipes import (
     check_body,
     check_filename,
     check_local_files,
+    check_nested_sections,
     check_recipe,
     find_duplicates,
     find_recipes,
@@ -331,6 +332,18 @@ class ParseBodyTest(unittest.TestCase):
             with self.subTest(body):
                 self.assertEqual(parse_body(body)[1], [("A", expected)])
 
+    def test_nested_sections(self):
+        """The check rejects sections in quotes and lists."""
+        for body in ("> ## A\n", "- ## A\n", "> A\n> ---\n", "1. > ## A\n"):
+            with self.subTest(body):
+                self.assertEqual(
+                    check_nested_sections(body),
+                    ["section 'A' must not be in a list or quote"],
+                )
+        for body in ("## A\n\n> ### B\n", "> ```\n> ## A\n> ```\n"):
+            with self.subTest(body):
+                self.assertEqual(check_nested_sections(body), [])
+
     def test_horizontal_rules(self):
         """Dashes only underline a heading below a text line."""
         for before in ("Text\n", "- item", "1. item", "> quote", "### C", "```\n```"):
@@ -457,6 +470,10 @@ class CheckLocalFilesTest(unittest.TestCase):
                 f"{text}\n![Bild](a.png)\n\n\\input{{a.tex}}\n", encoding="utf-8"
             )
             after = check_recipe(path, schema, allowed)
+            path.write_text(text.replace("## Bew", "> ## Bew"), encoding="utf-8")
+            nested = check_recipe(path, schema, allowed)
+        error = "section 'Bewertung' must not be in a list or quote"
+        self.assertEqual(nested, [*before, error])
         self.assertEqual(
             after,
             [

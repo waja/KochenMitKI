@@ -38,14 +38,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
           # Keep checks relevant to this repository's Markdown/YAML/JSON,
-          # Python helper, shell script, GitHub Actions and secret hygiene.
+          # website (HTML, CSS and one script), Python helper, shell script, GitHub Actions and secret hygiene.
           VALIDATE_GITHUB_ACTIONS_ZIZMOR: false
           VALIDATE_BIOME_FORMAT: false
           VALIDATE_BIOME_LINT: false
           VALIDATE_PYTHON_RUFF_FORMAT: false
           VALIDATE_SPELL_CODESPELL: false
 
-          # No JavaScript/TypeScript, container images or infrastructure-as-code.
+          # No container images or infrastructure-as-code.
           VALIDATE_JSCPD: false
           VALIDATE_CHECKOV: false
           VALIDATE_TRIVY: false
@@ -84,7 +84,7 @@ jobs:
         id: codespell
         run: |
           set +e
-          codespell --skip='*.pdf,*/*.md,index.md,README.md' > codespell-output.txt 2>&1
+          codespell --skip='*.pdf,*/*.md,index.md,README.md,*/site/*.html' > codespell-output.txt 2>&1
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
 
       - name: 📝 Write job summary
