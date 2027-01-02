@@ -31,6 +31,9 @@ Vegetarische Rezeptsammlung · Version 1.0
 - [Knackiger Romana-Salat mit Hirtenkäse und Balsamico-Dressing](02_Levante/Romana_Salat_Hirtenkaese_Balsamico.md)
   Knackiger Gemüsesalat mit Hirtenkäse und cremigem Balsamico-Senf-Dressing.
 
+- [Kräftige Tahini-Joghurt-Creme mit Knoblauch](02_Levante/Tahini_Joghurt_Creme.md)
+  Kräftige, schnell gerührte Creme aus Tahini, Joghurt, Zitrone und viel Knoblauch als Dip oder Sauce.
+
 ### 03 – Asiatisch
 
 - [Pak Choi & Aubergine mit Ingwer](03_Asiatisch/PakChoi_Aubergine.md)
