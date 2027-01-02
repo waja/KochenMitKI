@@ -2,7 +2,7 @@
 title: "Gefüllte Auberginen mit Linsen-Walnuss-Füllung und Tahini-Joghurt-Creme"
 version: "1.0"
 status: "erste Version"
-last_modified: "2026-12-24"
+last_modified: "2027-01-02"
 lang: "de"
 draft: false
 
@@ -76,8 +76,8 @@ description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linse
 | 1 EL          | Tomatenmark                                             |
 | 2 EL          | Olivenöl für die Füllung                                |
 | etwas         | Olivenöl zum Bestreichen der Auberginen                 |
-| ca. 300 ml    | Gemüsebrühe ohne Salz oder Wasser zum Kochen der Linsen |
-| 100–150 ml    | Gemüsebrühe oder Wasser für die Füllung                 |
+| ca. 300 ml    | Gemüsebrühe ohne Salz (bei Bedarf glutenfrei) oder Wasser zum Kochen der Linsen |
+| 100–150 ml    | Gemüsebrühe (bei Bedarf glutenfrei) oder Wasser für die Füllung |
 | 1–2 EL        | Zitronensaft                                            |
 
 ### Gewürze für die Füllung
@@ -107,7 +107,7 @@ description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linse
 
 ## Vorbereitung
 
-- [ ] Linsen unter kaltem Wasser abspülen. In Wasser oder Gemüsebrühe ohne Salz etwa 20–25 Minuten bissfest garen, anschließend abgießen.
+- [ ] Linsen unter kaltem Wasser abspülen. In Wasser oder glutenfreier Gemüsebrühe ohne Salz etwa 20–25 Minuten bissfest garen, anschließend abgießen.
 - [ ] Walnüsse grob hacken und in einer trockenen Pfanne 3–4 Minuten rösten.
 - [ ] Zwiebel fein würfeln und Knoblauch fein hacken.
 - [ ] Gewürze abmessen und bereitstellen.
@@ -131,7 +131,7 @@ description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linse
 2. Knoblauch dazugeben und etwa 1 Minute mitbraten.
 3. Tomatenmark einrühren und kurz anrösten.
 4. Kreuzkümmel, Koriander, edelsüßes und geräuchertes Paprikapulver, Kurkuma, Zimt, Chiliflocken und schwarzen Pfeffer einrühren und etwa 30 Sekunden unter Rühren rösten.
-5. Linsen und geröstete Walnüsse unterheben. Etwa 100–150 ml Gemüsebrühe oder Wasser zugeben und 3–5 Minuten köcheln lassen. Die Füllung soll saftig, aber nicht suppig sein.
+5. Linsen und geröstete Walnüsse unterheben. Etwa 100–150 ml Gemüsebrühe (bei Bedarf glutenfrei) oder Wasser zugeben und 3–5 Minuten köcheln lassen. Die Füllung soll saftig, aber nicht suppig sein.
 6. Zitronensaft einrühren und mit Salz, Pfeffer und bei Bedarf weiteren Gewürzen kräftig abschmecken.
 
 ### 2. Auberginen backen
@@ -160,7 +160,7 @@ description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linse
 
 ## Tipps & Tricks
 
-- Glutenfrei mit Wasser oder glutenfreier Gemüsebrühe.
+- Für eine glutenfreie Zubereitung ausschließlich Wasser oder ausdrücklich glutenfreie Gemüsebrühe verwenden; das gilt sowohl für das Garen der Linsen als auch für die Füllung.
 - Die getestete Füllungsmenge reicht für etwa 3 Auberginen. Nicht pauschal für 5–6 Auberginen kalkulieren.
 - Linsen bissfest garen, damit die Füllung Struktur behält.
 - Walnüsse vorab rösten; das intensiviert ihr Aroma.
