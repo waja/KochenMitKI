@@ -85,11 +85,16 @@ description: "Weiche Fladen mit Backpulver und Joghurt aus der Pfanne, bestriche
 - [ ] Wasser abmessen; zunächst nicht alles auf einmal verwenden.
 - [ ] Knoblauch fein hacken oder pressen.
 - [ ] Petersilie waschen, trocknen und fein hacken.
-- [ ] Butter abwiegen.\n- [ ] Die Pfanne bereitstellen.
+- [ ] Butter abwiegen.
+- [ ] Die Pfanne bereitstellen.
 
 ## Zubereitung
 
-### 1. Knoblauchbutter\n\n1. Butter vorsichtig schmelzen. Knoblauch und Petersilie einrühren und leicht salzen. Bei niedriger Temperatur warm halten oder beiseitestellen.\n\n### 2. Teig
+### 1. Knoblauchbutter
+
+1. Butter vorsichtig schmelzen. Knoblauch und Petersilie einrühren und leicht salzen. Bei niedriger Temperatur warm halten oder beiseitestellen.
+
+### 2. Teig
 
 1. Mehl, Backpulver und Salz in einer Schüssel vermischen.
 2. Joghurt und neutrales Öl dazugeben.

@@ -66,19 +66,19 @@ description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linse
 
 ### Auberginen und Füllung
 
-| Menge         | Zutat                                                   |
-| ------------- | ------------------------------------------------------- |
-| 3 mittelgroße | Auberginen                                              |
-| 120 g         | braune oder grüne Linsen (trocken)                      |
-| 70 g          | Walnüsse                                                |
-| 1 große       | Zwiebel                                                 |
-| 4             | Knoblauchzehen                                          |
-| 1 EL          | Tomatenmark                                             |
-| 2 EL          | Olivenöl für die Füllung                                |
-| etwas         | Olivenöl zum Bestreichen der Auberginen                 |
+| Menge         | Zutat                                                                           |
+| ------------- | ------------------------------------------------------------------------------- |
+| 3 mittelgroße | Auberginen                                                                      |
+| 120 g         | braune oder grüne Linsen (trocken)                                              |
+| 70 g          | Walnüsse                                                                        |
+| 1 große       | Zwiebel                                                                         |
+| 4             | Knoblauchzehen                                                                  |
+| 1 EL          | Tomatenmark                                                                     |
+| 2 EL          | Olivenöl für die Füllung                                                        |
+| etwas         | Olivenöl zum Bestreichen der Auberginen                                         |
 | ca. 300 ml    | Gemüsebrühe ohne Salz (bei Bedarf glutenfrei) oder Wasser zum Kochen der Linsen |
-| 100–150 ml    | Gemüsebrühe (bei Bedarf glutenfrei) oder Wasser für die Füllung |
-| 1–2 EL        | Zitronensaft                                            |
+| 100–150 ml    | Gemüsebrühe (bei Bedarf glutenfrei) oder Wasser für die Füllung                 |
+| 1–2 EL        | Zitronensaft                                                                    |
 
 ### Gewürze für die Füllung
 
