@@ -107,7 +107,7 @@ description: "Im Ofen gebackene Auberginenhälften mit kräftig gewürzter Linse
 
 ## Vorbereitung
 
-- [ ] Linsen unter kaltem Wasser abspülen. In Wasser oder glutenfreier Gemüsebrühe ohne Salz etwa 20–25 Minuten bissfest garen, anschließend abgießen.
+- [ ] Linsen unter kaltem Wasser abspülen. In Wasser oder Gemüsebrühe ohne Salz (bei Bedarf glutenfrei) etwa 20–25 Minuten bissfest garen, anschließend abgießen.
 - [ ] Walnüsse grob hacken und in einer trockenen Pfanne 3–4 Minuten rösten.
 - [ ] Zwiebel fein würfeln und Knoblauch fein hacken.
 - [ ] Gewürze abmessen und bereitstellen.

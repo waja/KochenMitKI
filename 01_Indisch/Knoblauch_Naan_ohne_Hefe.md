@@ -68,6 +68,7 @@ description: "Weiche Fladen mit Backpulver und Joghurt aus der Pfanne, bestriche
 | 1 TL       | Backpulver                               |
 | 1 TL       | Salz                                     |
 | 1 EL       | neutrales Öl                             |
+| etwas      | Mehl zum Ausrollen                       |
 
 ### Knoblauch-Petersilien-Butter
 

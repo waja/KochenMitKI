@@ -147,6 +147,7 @@ _Die Saucenbasis lässt sich gut vorab zubereiten. Zügig abkühlen lassen und a
 
 ## Tipps & Tricks
 
+- Glutenfrei nur, wenn Sojacuisine, vegane Butter und Gewürze laut Zutatenliste glutenfrei sind.
 - Cashews gründlich pürieren, damit die Sauce möglichst glatt wird.
 - Tomaten ausreichend einkochen lassen, bevor püriert wird.
 - Kasuri Methi sind getrocknete Blätter, nicht Bockshornkleesamen.
